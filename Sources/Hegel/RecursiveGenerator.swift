@@ -19,7 +19,7 @@ extension Gen {
             leaf: leaf(),
             branch: branch,
         )
-        return .unspanned(label: definition.label) { testCase in
+        return .init(label: definition.label) { testCase in
             let recursion = try testCase.recursion(
                 maxDepth: maxDepth,
                 maxLeaves: maxLeaves,
@@ -58,7 +58,7 @@ private final class RecursiveGeneratorDefinition<Value> {
         recursion: RecursionHandle,
         depth: UInt64,
     ) -> Gen<Value> {
-        .unspanned(label: label) { [self, recursion] testCase in
+        .init(label: label) { [self, recursion] testCase in
             try testCase.withRecursiveSpan(label: label) {
                 let value: Value
                 if try testCase.shouldBranch(recursion, depth: depth) {

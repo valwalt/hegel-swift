@@ -120,20 +120,28 @@ struct GeneratorCombinatorTests {
     }
 
     @Test(.hegel(generationSettings(testCases: 1)))
-    func `filter retries non-enumerable generators`() throws {
-        var draws = 0
-        let generator = Gen { _ in
-            draws += 1
-            return draws % 3
-        }
-        .filter { $0 == 0 }
+    func `filter retries the original generator`() throws {
+        for source in [Gen.constant(0), Gen { _ in 0 }] {
+            var draws = 0
+            var attempts = 0
+            let generator =
+                source
+                .map { value in
+                    draws += 1
+                    return value
+                }
+                .filter { _ in
+                    attempts += 1
+                    return attempts == 3
+                }
 
-        try property { tc in
-            let value = try tc.draw(generator)
-            #expect(value == 0)
-        }
+            try property { tc in
+                let value = try tc.draw(generator)
+                #expect(value == 0)
+            }
 
-        #expect(draws == 3)
+            #expect(draws == 3)
+        }
     }
 
     @Test(.hegel(generationSettings(testCases: 3)))

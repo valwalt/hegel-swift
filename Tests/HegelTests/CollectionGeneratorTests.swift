@@ -92,6 +92,47 @@ struct CollectionGeneratorTests {
     }
 
     @Test(.hegel(generationSettings()))
+    func `unordered collections honor generator probabilities`() throws {
+        try property { tc in
+            let set = try tc.draw(.sets(of: .booleans(probability: 1), size: 1))
+            let dictionary = try tc.draw(
+                .dictionaries(
+                    keys: Gen.constant(42).optional(probabilityOfSome: 0),
+                    values: .booleans,
+                    size: 1,
+                )
+            )
+
+            #expect(set == [true])
+            #expect(Set(dictionary.keys) == [nil])
+        }
+    }
+
+    @Test(.hegel(generationSettings()))
+    func `unordered collections evaluate composed filters when drawing`() throws {
+        var evaluations = 0
+        let keys = Gen.oneOf(
+            Gen.constant(42)
+                .filter { _ in
+                    evaluations += 1
+                    return true
+                }
+                .map { $0 + 1 }
+                .optional(probabilityOfSome: 1)
+        )
+
+        try property { tc in
+            evaluations = 0
+            let set = try tc.draw(.sets(of: keys, size: 1))
+            let dictionary = try tc.draw(.dictionaries(keys: keys, values: .booleans, size: 1))
+
+            #expect(evaluations == 2)
+            #expect(set == [43])
+            #expect(Set(dictionary.keys) == [43])
+        }
+    }
+
+    @Test(.hegel(generationSettings()))
     func `does not draw values for rejected dictionary keys`() throws {
         let valueDraws = Mutex(0)
         let values = Gen.integers.map { value in

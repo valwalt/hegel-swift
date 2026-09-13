@@ -3,10 +3,6 @@ public struct Gen<Value> {
     package var label: GeneratorLabel
     var draw: (borrowing TestCase) throws -> Value
 
-    // A known, practically enumerable domain lets unordered collections select
-    // distinct entries directly. `nil` means "not enumerable", not "infinite".
-    var enumeratedValues: [Value]?
-
     /// Creates a generator from an imperative sequence of draws.
     ///
     /// The declaration site identifies this recipe to the shrinker. Supply a unique
@@ -21,7 +17,7 @@ public struct Gen<Value> {
         let label = GeneratorLabel(
             "hegel-swift.custom<\(String(describing: Value.self))>:\(name ?? "\(fileID):\(line):\(column)")"
         )
-        self.init(label: label, enumeratedValues: nil) { testCase in
+        self.init(label: label) { testCase in
             try testCase.withSpan(label: label) {
                 try draw(testCase)
             }
@@ -30,19 +26,10 @@ public struct Gen<Value> {
 
     init(
         label: GeneratorLabel,
-        enumeratedValues: [Value]?,
         draw: @escaping (borrowing TestCase) throws -> Value,
     ) {
         self.label = label
         self.draw = draw
-        self.enumeratedValues = enumeratedValues
-    }
-
-    static func unspanned(
-        label: GeneratorLabel,
-        _ draw: @escaping (borrowing TestCase) throws -> Value,
-    ) -> Self {
-        Self(label: label, enumeratedValues: nil, draw: draw)
     }
 }
 
@@ -52,8 +39,7 @@ extension Gen {
     /// Always generates the given value.
     public static func constant(_ value: Value) -> Self {
         Self(
-            label: GeneratorLabel("hegel-swift.constant<\(String(describing: Value.self))>"),
-            enumeratedValues: [value],
+            label: GeneratorLabel("hegel-swift.constant<\(String(describing: Value.self))>")
         ) { _ in value }
     }
 
@@ -64,7 +50,7 @@ extension Gen {
         let values = Array(values)
         precondition(!values.isEmpty)
         let label = GeneratorLabel("hegel-swift.sampled<\(String(describing: Value.self))>")
-        return Self(label: label, enumeratedValues: values) { testCase in
+        return Self(label: label) { testCase in
             try testCase.withSpan(label: label) {
                 let index = try testCase.integer(in: 0...(values.count - 1))
                 return values[index]
@@ -112,13 +98,8 @@ extension Gen {
     /// Generates a value from one of the supplied generators.
     public static func oneOf(_ generators: [Self]) -> Self {
         precondition(!generators.isEmpty)
-        let domains = generators.compactMap(\.enumeratedValues)
-        let enumeratedValues =
-            domains.count == generators.count
-            ? domains.flatMap { $0 }
-            : nil
         let label = GeneratorLabel("hegel-swift.oneOf", components: generators.map(\.label))
-        return Self(label: label, enumeratedValues: enumeratedValues) { testCase in
+        return Self(label: label) { testCase in
             try testCase.withSpan(label: label) {
                 let index = try testCase.integer(in: 0...(generators.count - 1))
                 return try generators[index].draw(testCase)
@@ -131,10 +112,7 @@ extension Gen {
         _ transform: @escaping (Value) throws -> NewValue
     ) -> Gen<NewValue> {
         let label = GeneratorLabel("hegel-swift.map", components: [label])
-        return Gen<NewValue>(
-            label: label,
-            enumeratedValues: try? enumeratedValues?.map(transform),
-        ) { testCase in
+        return Gen<NewValue>(label: label) { testCase in
             try testCase.withSpan(label: label) {
                 try transform(draw(testCase))
             }
@@ -146,7 +124,7 @@ extension Gen {
         _ transform: @escaping (Value) throws -> Gen<NewValue>
     ) -> Gen<NewValue> {
         let label = GeneratorLabel("hegel-swift.flatMap", components: [label])
-        return .unspanned(label: label) { testCase in
+        return .init(label: label) { testCase in
             try testCase.withSpan(label: label) {
                 let generator = try transform(draw(testCase))
                 return try generator.draw(testCase)
@@ -155,20 +133,12 @@ extension Gen {
     }
 
     /// Keeps only values accepted by the predicate.
+    /// Each draw tries the original generator up to three times before rejecting the test case.
     public func filter(
         _ predicate: @escaping (Value) throws -> Bool
     ) -> Self {
         let label = GeneratorLabel("hegel-swift.filter", components: [label])
-        let enumeratedValues = try? enumeratedValues?.filter(predicate)
-        if let enumeratedValues {
-            guard !enumeratedValues.isEmpty else {
-                return Self(label: label, enumeratedValues: []) { _ in
-                    throw TestControl.invalid
-                }
-            }
-            return .sampled(from: enumeratedValues)
-        }
-        return .unspanned(label: label) { testCase in
+        return .init(label: label) { testCase in
             try testCase.filtered(self, label: label, by: predicate)
         }
     }
@@ -177,10 +147,7 @@ extension Gen {
     public func optional(probabilityOfSome probability: Double = 0.5) -> Gen<Value?> {
         precondition((0...1).contains(probability))
         let label = GeneratorLabel("hegel-swift.optional", components: [label])
-        return Gen<Value?>(
-            label: label,
-            enumeratedValues: enumeratedValues.map { [nil] + $0.map(Optional.some) },
-        ) { testCase in
+        return Gen<Value?>(label: label) { testCase in
             try testCase.withSpan(label: label) {
                 guard try testCase.boolean(probability: probability) else {
                     return nil
@@ -216,7 +183,7 @@ extension Gen where Value: FixedWidthInteger {
         let minimum = inclusiveLowerBound(range.lowerEndpoint, default: Value.min)
         let maximum = inclusiveUpperBound(range.upperEndpoint) ?? Value.max
         precondition(minimum <= maximum)
-        return .unspanned(
+        return .init(
             label: GeneratorLabel("hegel-swift.integers<\(String(describing: Value.self))>")
         ) { testCase in
             try testCase.integer(in: minimum...maximum)
@@ -249,8 +216,7 @@ extension Gen where Value == Bool {
     public static func booleans(probability: Double = 0.5) -> Self {
         precondition((0...1).contains(probability))
         return Self(
-            label: GeneratorLabel("hegel-swift.booleans"),
-            enumeratedValues: [false, true],
+            label: GeneratorLabel("hegel-swift.booleans")
         ) { testCase in
             try testCase.boolean(probability: probability)
         }
@@ -284,7 +250,7 @@ extension Gen where Value == Float {
             minimum < maximum
                 || (lower?.isInclusive != false && upper?.isInclusive != false)
         )
-        return .unspanned(
+        return .init(
             label: GeneratorLabel("hegel-swift.floats<\(String(describing: Value.self))>")
         ) { testCase in
             try testCase.float(
@@ -327,7 +293,7 @@ extension Gen where Value == Double {
             minimum < maximum
                 || (lower?.isInclusive != false && upper?.isInclusive != false)
         )
-        return .unspanned(
+        return .init(
             label: GeneratorLabel("hegel-swift.floats<\(String(describing: Value.self))>")
         ) { testCase in
             try testCase.float(
@@ -356,7 +322,7 @@ extension Gen where Value == [UInt8] {
 
     private static func bytes(size: ValidatedSizeBounds) -> Self {
         let size = size.resolvedForDirectGeneration()
-        return .unspanned(label: GeneratorLabel("hegel-swift.bytes")) { testCase in
+        return .init(label: GeneratorLabel("hegel-swift.bytes")) { testCase in
             try testCase.bytes(size: size)
         }
     }
@@ -378,7 +344,7 @@ extension Gen where Value == String {
         let specification = Result {
             try StringGeneratorHandle.text(size: size)
         }
-        return .unspanned(label: GeneratorLabel("hegel-swift.strings")) { testCase in
+        return .init(label: GeneratorLabel("hegel-swift.strings")) { testCase in
             try testCase.string(using: specification.get())
         }
     }
@@ -390,7 +356,7 @@ extension Gen where Value == Unicode.Scalar {
         let specification = Result {
             try StringGeneratorHandle.text(size: 1...1)
         }
-        return .unspanned(label: GeneratorLabel("hegel-swift.unicodeScalars")) { testCase in
+        return .init(label: GeneratorLabel("hegel-swift.unicodeScalars")) { testCase in
             let string = try testCase.string(using: specification.get())
             guard let scalar = string.unicodeScalars.first else {
                 throw HegelError("Hegel generated an empty Unicode scalar.")
@@ -432,7 +398,7 @@ extension Gen {
         size: ValidatedSizeBounds,
     ) -> Self where Value == [Element] {
         let label = GeneratorLabel("hegel-swift.arrays", components: [element.label])
-        return .unspanned(label: label) { testCase in
+        return .init(label: label) { testCase in
             try testCase.array(of: element, size: size, label: label)
         }
     }
@@ -442,7 +408,7 @@ extension Gen {
         of element: Gen<Element>
     ) -> Self where Value == [count of Element] {
         let label = GeneratorLabel("hegel-swift.inlineArrays", components: [element.label])
-        return .unspanned(label: label) { testCase in
+        return .init(label: label) { testCase in
             try testCase.withSpan(label: label) {
                 try [count of Element] { _ in
                     try element.draw(testCase)
@@ -471,7 +437,7 @@ extension Gen {
         size: ValidatedSizeBounds,
     ) -> Self where Value == Set<Element> {
         let label = GeneratorLabel("hegel-swift.sets", components: [element.label])
-        return .unspanned(label: label) { testCase in
+        return .init(label: label) { testCase in
             try testCase.set(of: element, size: size, label: label)
         }
     }
@@ -506,7 +472,7 @@ extension Gen {
             "hegel-swift.dictionaries",
             components: [keys.label, values.label],
         )
-        return .unspanned(label: label) { testCase in
+        return .init(label: label) { testCase in
             try testCase.dictionary(keys: keys, values: values, size: size, label: label)
         }
     }
@@ -520,7 +486,7 @@ extension Gen {
             components.append(element.label)
         }
         let label = GeneratorLabel("hegel-swift.tuple", components: components)
-        return .unspanned(label: label) { testCase in
+        return .init(label: label) { testCase in
             try testCase.withSpan(label: label) {
                 (repeat try (each elements).draw(testCase))
             }

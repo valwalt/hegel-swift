@@ -320,23 +320,16 @@ public struct TestCase: ~Copyable {
         label: GeneratorLabel,
     ) throws -> Set<Element> {
         let elementLabel = GeneratorLabel("hegel-swift.setElement", components: [element.label])
-        let domain = element.enumeratedValues.map(unique)
-        let size = try collectionSize(size, limitedTo: domain?.count)
         return unsafe try withCollection(
             label: label.rawValue,
             size: size,
         ) { collection in
             var values: Set<Element> = []
-            var available = domain
             while unsafe try collectionHasMore(collection) {
                 let candidate = try withSpan(
                     label: elementLabel
                 ) {
-                    if let count = available?.count {
-                        let index = try integer(in: 0...(count - 1))
-                        return available!.remove(at: index)
-                    }
-                    return try element.draw(self)
+                    try element.draw(self)
                 }
                 guard values.insert(candidate).inserted else {
                     unsafe try reject(collection)
@@ -357,14 +350,11 @@ public struct TestCase: ~Copyable {
             "hegel-swift.dictionaryEntry",
             components: [keys.label, values.label],
         )
-        let domain = keys.enumeratedValues.map(unique)
-        let size = try collectionSize(size, limitedTo: domain?.count)
         return unsafe try withCollection(
             label: label.rawValue,
             size: size,
         ) { collection in
             var dictionary: [Key: Value] = [:]
-            var available = domain
             while unsafe try collectionHasMore(collection) {
                 try checkDraw(
                     unsafe hegel_start_span(
@@ -375,12 +365,7 @@ public struct TestCase: ~Copyable {
                 )
                 let key: Key
                 do {
-                    if let count = available?.count {
-                        let index = try integer(in: 0...(count - 1))
-                        key = available!.remove(at: index)
-                    } else {
-                        key = try keys.draw(self)
-                    }
+                    key = try keys.draw(self)
                 } catch {
                     _ = unsafe hegel_stop_span(context.handle, handle, false)
                     throw error
@@ -540,25 +525,4 @@ private func integerBytes<Integer: FixedWidthInteger>(_ value: Integer) -> [UInt
         bytes.append(0)
     }
     return bytes
-}
-
-private func unique<Value: Hashable>(_ values: [Value]) -> [Value] {
-    var seen: Set<Value> = []
-    return values.filter { seen.insert($0).inserted }
-}
-
-private func collectionSize(
-    _ size: ValidatedSizeBounds,
-    limitedTo limit: Int?,
-) throws -> ValidatedSizeBounds {
-    guard let limit else {
-        return size
-    }
-    guard size.minimum <= limit else {
-        throw TestControl.invalid
-    }
-    return ValidatedSizeBounds(
-        minimum: size.minimum,
-        maximum: min(size.maximum ?? limit, limit),
-    )
 }
