@@ -23,7 +23,7 @@ extension Generators {
 
         public func draw(in testCase: borrowing TestCase) throws -> Value {
             let index = try testCase.integer(in: 0...(generators.count - 1))
-            return try testCase.draw(generators[index])
+            return try testCase.drawSilently(generators[index])
         }
     }
 }
@@ -37,7 +37,7 @@ extension Generators {
         public var label: GeneratorLabel
 
         public func draw(in testCase: borrowing TestCase) throws -> Value {
-            try transform(testCase.draw(base))
+            try transform(testCase.drawSilently(base))
         }
     }
 
@@ -47,8 +47,8 @@ extension Generators {
         public var label: GeneratorLabel
 
         public func draw(in testCase: borrowing TestCase) throws -> Next.Value {
-            let next = try transform(testCase.draw(base))
-            return try testCase.draw(next)
+            let next = try transform(testCase.drawSilently(base))
+            return try testCase.drawSilently(next)
         }
     }
 
@@ -69,7 +69,7 @@ extension Generators {
 
         public func draw(in testCase: borrowing TestCase) throws -> Base.Value? {
             guard try testCase.boolean(probability: probability) else { return nil }
-            return try testCase.draw(base)
+            return try testCase.drawSilently(base)
         }
     }
 }

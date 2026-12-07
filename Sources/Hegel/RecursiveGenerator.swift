@@ -65,10 +65,10 @@ where Leaf.Value == Branch.Value {
         AnyGenerator(label: label) { [self, recursion] testCase in
             let value: Leaf.Value
             if try testCase.shouldBranch(recursion, depth: depth) {
-                value = try testCase.draw(branch(subtree(recursion: recursion, depth: depth + 1)))
+                value = try testCase.drawSilently(branch(subtree(recursion: recursion, depth: depth + 1)))
             } else {
                 try testCase.countLeaf(recursion)
-                value = try testCase.draw(leaf)
+                value = try testCase.drawSilently(leaf)
             }
             guard depth == 0 else { return value }
             try testCase.finish(recursion)

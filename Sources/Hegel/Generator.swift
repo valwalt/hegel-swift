@@ -2,8 +2,8 @@
 ///
 /// Draw values with `TestCase.draw(_:)`, which groups each draw's choices in a
 /// span labelled with the generator's `label`. A generator built from other
-/// generators draws them through `TestCase.draw(_:)` too, so each component's
-/// choices get a span of their own.
+/// generators draws them through `TestCase.drawSilently(_:)`, so each
+/// component's choices get a span of their own.
 public protocol Generator<Value> {
     associatedtype Value
 

@@ -59,6 +59,14 @@ public struct TestCase: ~Copyable {
     /// The draw's choices are grouped in a span labelled with the generator's
     /// label, so the shrinker can treat them as a unit.
     public func draw<Value>(_ generator: some Generator<Value>) throws -> Value {
+        try drawSilently(generator)
+    }
+
+    /// Draws a value from a generator without reporting it.
+    ///
+    /// A generator built from other generators draws its components through
+    /// this, so each component's choices get a span of their own.
+    public func drawSilently<Value>(_ generator: some Generator<Value>) throws -> Value {
         try withSpan(label: generator.label) {
             try generator.draw(in: self)
         }
@@ -250,7 +258,7 @@ public struct TestCase: ~Copyable {
             let value: Value
             let accepted: Bool
             do {
-                value = try draw(generator)
+                value = try drawSilently(generator)
                 accepted = try predicate(value)
             } catch {
                 try abandonSpan(after: error)
@@ -271,7 +279,7 @@ public struct TestCase: ~Copyable {
         unsafe try withCollection(size: size) { collection in
             var elements: [Element] = []
             while unsafe try collectionHasMore(collection) {
-                elements.append(try draw(element))
+                elements.append(try drawSilently(element))
             }
             return elements
         }
@@ -284,7 +292,7 @@ public struct TestCase: ~Copyable {
         unsafe try withCollection(size: size) { collection in
             var values: Set<Element> = []
             while unsafe try collectionHasMore(collection) {
-                guard values.insert(try draw(element)).inserted else {
+                guard values.insert(try drawSilently(element)).inserted else {
                     unsafe try reject(collection)
                     continue
                 }
@@ -301,12 +309,12 @@ public struct TestCase: ~Copyable {
         unsafe try withCollection(size: size) { collection in
             var dictionary: [Key: Value] = [:]
             while unsafe try collectionHasMore(collection) {
-                let key = try draw(keys)
+                let key = try drawSilently(keys)
                 guard dictionary.index(forKey: key) == nil else {
                     unsafe try reject(collection)
                     continue
                 }
-                dictionary[key] = try draw(values)
+                dictionary[key] = try drawSilently(values)
             }
             return dictionary
         }

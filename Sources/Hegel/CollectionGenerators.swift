@@ -42,7 +42,7 @@ extension Generators {
         public var label: GeneratorLabel
 
         public func draw(in testCase: borrowing TestCase) throws -> [count of Element.Value] {
-            try [count of Element.Value] { _ in try testCase.draw(element) }
+            try [count of Element.Value] { _ in try testCase.drawSilently(element) }
         }
     }
 
@@ -54,7 +54,7 @@ extension Generators {
         var pack: ((repeat (each Element).Value)) -> Value
 
         public func draw(in testCase: borrowing TestCase) throws -> Value {
-            pack((repeat try testCase.draw(each elements)))
+            pack((repeat try testCase.drawSilently(each elements)))
         }
     }
 }
