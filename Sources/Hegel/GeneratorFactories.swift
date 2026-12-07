@@ -346,6 +346,19 @@ extension Generator {
         )
     }
 
+    /// Generates orderings of all the supplied values, which shrink toward
+    /// the supplied order.
+    public static func permutations<Output>(
+        of values: some BidirectionalCollection<Output>
+    ) -> Self where Self == Generators.Permutations<Output> {
+        .init(
+            values: Array(values),
+            label: GeneratorLabel(
+                "hegel-swift.permutations<\(String(describing: Output.self))>"
+            ),
+        )
+    }
+
     /// Generates sets whose sizes are chosen by Hegel.
     public static func sets<Element: Generator>(of element: Element) -> Self
     where Self == Generators.Sets<Element> {

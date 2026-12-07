@@ -6,24 +6,56 @@ extension Generators {
     public struct Arrays<Element: Generator>: Generator {
         var element: Element
         var size: ValidatedSizeBounds
+        /// Makes a check, fresh for each array, that admits an element only
+        /// when no element before it has the same key.
+        var uniqueness: (() -> (Element.Value) -> Bool)?
         public var label: GeneratorLabel
 
-        /// Draws an array, printing each element through its generator.
+        /// Draws an array, printing each element through its generator, and
+        /// nothing for a duplicate.
         public func draw(
             in testCase: borrowing TestCase,
             printingTo printer: inout Printer,
         ) throws -> [Element.Value] {
             let collection = try CollectionHandle(in: testCase, size: size)
+            let admits = uniqueness?()
             return try printer.group(open: "[", close: "]") { printer in
                 var elements: [Element.Value] = []
                 while try collection.hasMore(in: testCase) {
-                    if !elements.isEmpty {
-                        printer.separator()
+                    guard let admits else {
+                        if !elements.isEmpty {
+                            printer.separator()
+                        }
+                        elements.append(
+                            try testCase.draw(element, printingTo: &printer)
+                        )
+                        continue
                     }
-                    elements.append(try testCase.draw(element, printingTo: &printer))
+                    let new = try printer.speculating { printer -> Element.Value? in
+                        if !elements.isEmpty {
+                            printer.separator()
+                        }
+                        let value = try testCase.draw(element, printingTo: &printer)
+                        return admits(value) ? value : nil
+                    }
+                    if let new {
+                        elements.append(new)
+                    } else {
+                        try collection.reject(in: testCase)
+                    }
                 }
                 return elements
             }
+        }
+
+        /// Generates arrays in which no two elements have the same key.
+        public func uniqued<Key: Hashable>(on key: @escaping (Element.Value) -> Key) -> Self {
+            var arrays = self
+            arrays.uniqueness = {
+                var keys: Set<Key> = []
+                return { keys.insert(key($0)).inserted }
+            }
+            return arrays
         }
     }
 
@@ -97,6 +129,40 @@ extension Generators {
                 return dictionary
             }
         }
+    }
+}
+
+extension Generators {
+    public struct Permutations<Value>: Generator {
+        var values: [Value]
+        public var label: GeneratorLabel
+
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> [Value] {
+            // Each position takes one of the values not yet placed, so the
+            // permutation shrinks toward the supplied order.
+            let collection = try CollectionHandle(
+                in: testCase,
+                size: ValidatedSizeBounds(minimum: values.count, maximum: values.count),
+            )
+            var remaining = values
+            var permutation: [Value] = []
+            while !remaining.isEmpty, try collection.hasMore(in: testCase) {
+                let index = try testCase.integer(in: 0...(remaining.count - 1))
+                permutation.append(remaining.remove(at: index))
+            }
+            printer.text(reflecting: permutation)
+            return permutation
+        }
+    }
+}
+
+extension Generators.Arrays where Element.Value: Hashable {
+    /// Generates arrays in which no element repeats.
+    public func uniqued() -> Self {
+        uniqued { $0 }
     }
 }
 

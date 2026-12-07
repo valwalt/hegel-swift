@@ -108,6 +108,32 @@ struct CollectionGeneratorTests {
     }
 
     @Test(.hegel(generationSettings()))
+    func `uniqued arrays use each key at most once`() throws {
+        try property { tc in
+            let unique = try tc.draw(.arrays(of: .integers(in: 1...3), size: 3).uniqued())
+            let uniqueByKey = try tc.draw(
+                .arrays(of: .tuple(.integers(in: 1...2), .booleans), size: 2).uniqued { $0.0 }
+            )
+
+            #expect(unique.sorted() == [1, 2, 3])
+            #expect(uniqueByKey.map(\.0).sorted() == [1, 2])
+        }
+    }
+
+    @Test(.hegel(generationSettings()))
+    func `permutations reorder every value`() throws {
+        var orders: Set<[Int]> = []
+
+        try property { tc in
+            let permutation = try tc.draw(.permutations(of: [1, 2, 2, 3]))
+            #expect(permutation.sorted() == [1, 2, 2, 3])
+            orders.insert(permutation)
+        }
+
+        #expect(orders.count > 1)
+    }
+
+    @Test(.hegel(generationSettings()))
     func `unordered collections honor generator probabilities`() throws {
         try property { tc in
             let set = try tc.draw(.sets(of: .booleans(probability: 1), size: 1))
@@ -170,7 +196,7 @@ struct CollectionGeneratorTests {
         }
     }
 
-    @Suite
+    @Suite(.serialized)
     struct ShrinkingTests {
         private struct Failure: Error {
             var values: [Int]
@@ -202,6 +228,27 @@ struct CollectionGeneratorTests {
 
             let failure = try #require(Self.capturedFailure.withLock { $0 })
             #expect(failure.values == [0, 0])
+        }
+
+        @Test(
+            .compactMapIssues { issue in
+                guard let failure = issue.error as? Failure else {
+                    return issue
+                }
+                ShrinkingTests.capturedFailure.withLock { $0 = failure }
+                return nil
+            },
+            .hegel(searchSettings()),
+        )
+        func `shrinks permutations toward the supplied order`() throws {
+            Self.capturedFailure.withLock { $0 = nil }
+
+            try property { tc in
+                throw Failure(values: try tc.draw(.permutations(of: [3, 1, 2])))
+            }
+
+            let failure = try #require(Self.capturedFailure.withLock { $0 })
+            #expect(failure.values == [3, 1, 2])
         }
     }
 }
