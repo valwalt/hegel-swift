@@ -12,6 +12,9 @@ private struct BoundaryFailure: Error, CustomStringConvertible {
 }
 
 private let minimalIntegerReproduction = "AAEAAAAACgEAAAAF"
+/// Draws 50 and 0 from `integers(in: 0...100)`, as `minimalIntegerReproduction` draws 5.
+private let fiftyReproduction = "AAEAAAAACgEAAAAy"
+private let zeroReproduction = "AAEAAAAACgEAAAAA"
 private var minimalIntegerComment: [Comment] {
     ["Hegel reproduction: \(minimalIntegerReproduction)"]
 }
@@ -222,7 +225,7 @@ struct PropertyTests {
             throw BoundaryFailure(value: 0)
         }
         for description in [passing, rejecting, diverging] {
-            #expect(description?.hasPrefix("The reproduction did not fail.") == true)
+            #expect(description?.hasPrefix("No reproduction failed.") == true)
         }
     }
 
@@ -415,6 +418,29 @@ struct PropertyTests {
 
             #expect(Set(Self.printedOutputs) == ["let draw1 = 51", "let draw1 = 11"])
             #expect(Self.printedOutputs.count == 2)
+        }
+
+        @Test(
+            .compactMapIssues(capture),
+            .hegel.reproducing(minimalIntegerReproduction).reproducing(
+                fiftyReproduction,
+                zeroReproduction,
+            ),
+        )
+        func `replays every reproduction it is given`() throws {
+            Self.capturedComments.withLock { $0 = [] }
+
+            try property { tc in
+                let value = try tc.draw(.integers(in: 0...100), named: "value")
+                guard value < 5 else {
+                    throw BoundaryFailure(value: value)
+                }
+            }
+
+            // The reproduction of 0 no longer fails, and is not reported.
+            #expect(
+                Self.capturedComments.withLock { $0 } == [["let value1 = 5"], ["let value1 = 50"]]
+            )
         }
 
         @Test(.compactMapIssues(capture), .hegel(reportSettings()))

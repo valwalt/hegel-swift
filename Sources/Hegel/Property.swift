@@ -217,6 +217,14 @@ public func property(
     try await runner.run(property)
 }
 
+/// A failure a run reported, to replay so that Swift Testing records its issues.
+private struct Replay {
+    var failure: RunFailure
+    /// The blob that replays the failure: its own, or the one its run
+    /// reproduced. Nil for a nondeterministic failure the run could not confirm.
+    var reproduction: String?
+}
+
 /// Why a replay did not reproduce the failure the run reported.
 private struct ReplayMiss: Error {
     var reason: String
@@ -264,21 +272,25 @@ private struct PropertyRunner: ~Copyable {
     consuming func run(
         _ property: (borrowing TestCase) throws -> Void
     ) throws {
-        var run = try Run(settings: settings, replaying: scope.reproduction)
-        while let testCase = try run.next() {
-            try attempt().run(consume testCase, property)
+        var replays: [Replay] = []
+        for reproduction in runs {
+            var run = try Run(settings: settings, replaying: reproduction)
+            while let testCase = try run.next() {
+                try attempt().run(consume testCase, property)
+            }
+            replays += try self.replays(after: run, replaying: reproduction)
         }
-        for failure in try failures(after: run) {
-            let attempt = replayAttempt(of: failure)
-            // A failure the run reproduced from the test's blob carries none.
-            guard let reproduction = failure.reproduction ?? scope.reproduction else {
-                attempt.report(failure, missedBecause: unconfirmed)
+        try requireReproduced(replays)
+        for replay in replays {
+            let attempt = replayAttempt(of: replay.failure)
+            guard let reproduction = replay.reproduction else {
+                attempt.report(replay.failure, missedBecause: unconfirmed)
                 continue
             }
             do {
                 try attempt.run(makeReplay(reproduction, settings: settings), property)
             } catch let miss as ReplayMiss {
-                attempt.report(failure, missedBecause: miss.reason)
+                attempt.report(replay.failure, missedBecause: miss.reason)
             }
         }
     }
@@ -286,42 +298,45 @@ private struct PropertyRunner: ~Copyable {
     consuming func run(
         _ property: (borrowing TestCase) async throws -> Void
     ) async throws {
-        var run = try Run(settings: settings, replaying: scope.reproduction)
-        while let testCase = try run.next() {
-            #if os(WASI)
-            // Prevent synchronous async completions from growing the Wasm stack.
-            await prepareAttempt()
-            #endif
-            try await attempt().run(consume testCase, property)
+        var replays: [Replay] = []
+        for reproduction in runs {
+            var run = try Run(settings: settings, replaying: reproduction)
+            while let testCase = try run.next() {
+                #if os(WASI)
+                // Prevent synchronous async completions from growing the Wasm stack.
+                await prepareAttempt()
+                #endif
+                try await attempt().run(consume testCase, property)
+            }
+            replays += try self.replays(after: run, replaying: reproduction)
         }
-        for failure in try failures(after: run) {
-            let attempt = replayAttempt(of: failure)
-            // A failure the run reproduced from the test's blob carries none.
-            guard let reproduction = failure.reproduction ?? scope.reproduction else {
-                attempt.report(failure, missedBecause: unconfirmed)
+        try requireReproduced(replays)
+        for replay in replays {
+            let attempt = replayAttempt(of: replay.failure)
+            guard let reproduction = replay.reproduction else {
+                attempt.report(replay.failure, missedBecause: unconfirmed)
                 continue
             }
             do {
                 try await attempt.run(makeReplay(reproduction, settings: settings), property)
             } catch let miss as ReplayMiss {
-                attempt.report(failure, missedBecause: miss.reason)
+                attempt.report(replay.failure, missedBecause: miss.reason)
             }
         }
     }
 
-    /// The failures the run reported, to replay in turn.
-    private func failures(after run: borrowing Run) throws -> [RunFailure] {
+    /// One search, or one replay of each reproduction the test was given.
+    private var runs: [String?] {
+        scope.reproductions.isEmpty ? [nil] : scope.reproductions
+    }
+
+    /// The failures a run reported, each with the blob that replays it.
+    private func replays(
+        after run: borrowing Run,
+        replaying reproduction: String?,
+    ) throws -> [Replay] {
         switch try run.summary() {
         case .passed:
-            guard scope.reproduction == nil else {
-                throw HegelError(
-                    """
-                    The reproduction did not fail. The failure may have been fixed, or a \
-                    nondeterministic one may not have recurred within the replay budget. \
-                    Re-run to retry, or remove `.reproducing` once the failure is fixed.
-                    """
-                )
-            }
             return []
         case .error(let error):
             throw error
@@ -331,7 +346,22 @@ private struct PropertyRunner: ~Copyable {
                     print("@Test(.hegel.reproducing(\(String(reflecting: reproduction))))")
                 }
             }
-            return failures
+            // A failure reproduced from a blob carries none, as the test holds it.
+            return failures.map {
+                Replay(failure: $0, reproduction: $0.reproduction ?? reproduction)
+            }
+        }
+    }
+
+    private func requireReproduced(_ replays: [Replay]) throws {
+        guard scope.reproductions.isEmpty || !replays.isEmpty else {
+            throw HegelError(
+                """
+                No reproduction failed. The failure may have been fixed, or a \
+                nondeterministic one may not have recurred within the replay budget. \
+                Re-run to retry, or remove `.reproducing` once the failure is fixed.
+                """
+            )
         }
     }
 

@@ -89,7 +89,7 @@ struct _HegelScope: Sendable {
     var settings: Settings?
     var databaseKey: String?
     var testLocation: TestLocation?
-    var reproduction: String?
+    var reproductions: [String] = []
     var errorReporter: _HegelErrorReporter?
     var issueContext: _HegelIssueContext?
 

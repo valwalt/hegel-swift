@@ -9,7 +9,7 @@ private struct ParameterizedHegelTestError: Error, CustomStringConvertible {
 /// Configures Hegel properties and integrates their failures with Swift Testing.
 public struct HegelTrait: TestTrait, SuiteTrait, TestScoping {
     private var settings: Settings?
-    private var reproduction: String?
+    private var reproductions: [String] = []
 
     fileprivate init(settings: Settings? = nil) {
         self.settings = settings
@@ -73,7 +73,8 @@ public struct HegelTrait: TestTrait, SuiteTrait, TestScoping {
         }
         scope.databaseKey = test.id.description
         scope.testLocation = TestLocation(test)
-        scope.reproduction = reproduction ?? scope.reproduction
+        // The innermost trait with reproductions replays them.
+        scope.reproductions = reproductions.isEmpty ? scope.reproductions : reproductions
         scope.errorReporter = errorReporter
         try await _HegelScope.$current.withValue(scope) {
             try await issueHandler.provideScope(
@@ -181,9 +182,10 @@ extension HegelTrait {
         return self
     }
 
-    /// Replays one Hegel example instead of searching for new failures.
-    public consuming func reproducing(_ reproduction: String) -> Self {
-        self.reproduction = reproduction
+    /// Replays Hegel examples instead of searching for new failures, adding
+    /// to the examples this trait already replays.
+    public consuming func reproducing(_ reproductions: String...) -> Self {
+        self.reproductions += reproductions
         return self
     }
 }
