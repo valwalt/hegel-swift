@@ -102,4 +102,99 @@ struct ProfileTests {
             #expect(checks == expectedChecks)
         }
     }
+
+    @Test
+    func `run policies map to the engine settings`() throws {
+        for (strictness, expectedStrictness, backend, expectedBackend, flag) in [
+            (
+                Settings.NondeterminismStrictness.quiet, HEGEL_NONDETERMINISM_QUIET,
+                Settings.Backend.default, HEGEL_BACKEND_DEFAULT, false,
+            ),
+            (.warn, HEGEL_NONDETERMINISM_WARN, .urandom, HEGEL_BACKEND_URANDOM, true),
+            (.error, HEGEL_NONDETERMINISM_ERROR, .default, HEGEL_BACKEND_DEFAULT, true),
+        ] {
+            let settings = try CSettings(
+                Settings(
+                    profile: "base",
+                    reportMultipleFailures: flag,
+                    stopOnFirstFailure: !flag,
+                    nondeterminismStrictness: strictness,
+                    backend: backend,
+                    unboundedChoices: flag,
+                ),
+                databaseKey: "run-policies",
+            )
+            var reportsMultiple = !flag
+            var stopsOnFirst = flag
+            var unbounded = !flag
+            var actualStrictness = HEGEL_NONDETERMINISM_QUIET
+            var actualBackend = HEGEL_BACKEND_DEFAULT
+            try #require(
+                unsafe hegel_settings_get_report_multiple_failures(
+                    nil,
+                    settings.handle,
+                    &reportsMultiple,
+                ) == HEGEL_OK
+            )
+            try #require(
+                unsafe hegel_settings_get_stop_on_first_failure(
+                    nil,
+                    settings.handle,
+                    &stopsOnFirst,
+                )
+                    == HEGEL_OK
+            )
+            try #require(
+                unsafe hegel_settings_get_unbounded_choices(nil, settings.handle, &unbounded)
+                    == HEGEL_OK
+            )
+            try #require(
+                unsafe hegel_settings_get_nondeterminism_strictness(
+                    nil,
+                    settings.handle,
+                    &actualStrictness,
+                ) == HEGEL_OK
+            )
+            try #require(
+                unsafe hegel_settings_get_backend(nil, settings.handle, &actualBackend) == HEGEL_OK
+            )
+            #expect(reportsMultiple == flag)
+            #expect(stopsOnFirst == !flag)
+            #expect(unbounded == flag)
+            #expect(actualStrictness == expectedStrictness)
+            #expect(actualBackend == expectedBackend)
+        }
+    }
+
+    @Test
+    func `registers profiles from Swift settings`() throws {
+        let name = "swift-registered-profile-test"
+        try Settings.registerProfile(
+            name,
+            Settings(profile: "base", testCases: 23, seed: .fixed(7)),
+        )
+
+        let settings = try CSettings(Settings(profile: name), databaseKey: "registered")
+        var count: UInt64 = 0
+        var seed: UInt64 = 0
+        var hasSeed = false
+        try #require(
+            unsafe hegel_settings_get_test_cases(nil, settings.handle, &count) == HEGEL_OK
+        )
+        try #require(
+            unsafe hegel_settings_get_seed(nil, settings.handle, &seed, &hasSeed) == HEGEL_OK
+        )
+        #expect(count == 23)
+        #expect(hasSeed && seed == 7)
+    }
+
+    @Test
+    func `rejects reserved profile names`() {
+        #expect(throws: HegelError.self) {
+            try Settings.registerProfile("base", Settings())
+        }
+        #expect(throws: HegelError.self) {
+            try Settings.setDefaultProfile("default")
+        }
+    }
 }

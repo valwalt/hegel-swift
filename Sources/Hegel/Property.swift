@@ -232,6 +232,7 @@ private struct PropertyRunner: ~Copyable {
         let settings = try CSettings(
             scope.settings ?? .init(),
             databaseKey: databaseKey,
+            testLocation: scope.testLocation,
         )
         self.origin = "\(fileID):\(line)"
         self.scope = scope

@@ -66,10 +66,29 @@ struct FailureReport: Sendable {
     var reproduction: String?
 }
 
+/// Where a test is defined, which Hegel reports its verdict against when it
+/// runs under Antithesis.
+package struct TestLocation: Sendable {
+    var file: String
+    var line: Int
+    /// The module and the suites enclosing the test, separated by dots.
+    var enclosingName: String
+    var function: String
+
+    init(_ test: Test) {
+        file = test.sourceLocation.filePath
+        line = test.sourceLocation.line
+        enclosingName = ([test.id.moduleName] + test.id.nameComponents.dropLast())
+            .joined(separator: ".")
+        function = test.name
+    }
+}
+
 /// Dynamically scoped state shared by Hegel's Swift Testing integration.
 struct _HegelScope: Sendable {
     var settings: Settings?
     var databaseKey: String?
+    var testLocation: TestLocation?
     var reproduction: String?
     var errorReporter: _HegelErrorReporter?
     var issueContext: _HegelIssueContext?

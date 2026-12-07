@@ -72,6 +72,7 @@ public struct HegelTrait: TestTrait, SuiteTrait, TestScoping {
             scope.settings = (scope.settings ?? Settings()).merging(settings)
         }
         scope.databaseKey = test.id.description
+        scope.testLocation = TestLocation(test)
         scope.reproduction = reproduction ?? scope.reproduction
         scope.errorReporter = errorReporter
         try await _HegelScope.$current.withValue(scope) {
@@ -144,6 +145,39 @@ extension HegelTrait {
         _ healthChecks: Settings.HealthChecks?
     ) -> Self {
         configuredSettings.suppressedHealthChecks = healthChecks
+        return self
+    }
+
+    /// Keeps searching after a failure for failures elsewhere, and reports each.
+    public consuming func reportMultipleFailures(_ enabled: Bool = true) -> Self {
+        configuredSettings.reportMultipleFailures = enabled
+        return self
+    }
+
+    /// Stops generating at the first failure, or with `false`, uses the whole
+    /// test-case budget before reporting.
+    public consuming func stopOnFirstFailure(_ enabled: Bool = true) -> Self {
+        configuredSettings.stopOnFirstFailure = enabled
+        return self
+    }
+
+    /// Sets how a run reacts to a test that behaves differently when replayed.
+    public consuming func nondeterminismStrictness(
+        _ strictness: Settings.NondeterminismStrictness
+    ) -> Self {
+        configuredSettings.nondeterminismStrictness = strictness
+        return self
+    }
+
+    /// Sets the source of randomness.
+    public consuming func backend(_ backend: Settings.Backend) -> Self {
+        configuredSettings.backend = backend
+        return self
+    }
+
+    /// Lets a test case make any number of choices.
+    public consuming func unboundedChoices(_ enabled: Bool = true) -> Self {
+        configuredSettings.unboundedChoices = enabled
         return self
     }
 

@@ -354,6 +354,26 @@ struct PropertyTests {
             #expect(Self.capturedComments.withLock { $0 } == [["let value1 = 5\nchecking 5"]])
         }
 
+        @Test(
+            .compactMapIssues(capture),
+            .hegel(reportSettings(testCases: 200)).reportMultipleFailures(),
+        )
+        func `reports each distinct failure with what it printed`() throws {
+            Self.capturedComments.withLock { $0 = [] }
+
+            try property { tc in
+                let value = try tc.draw(.integers(in: 0...100))
+                if value > 50 {
+                    #expect(value <= 50)
+                } else {
+                    #expect(value <= 10)
+                }
+            }
+
+            #expect(Set(Self.printedOutputs) == ["let draw1 = 51", "let draw1 = 11"])
+            #expect(Self.printedOutputs.count == 2)
+        }
+
         @Test(.compactMapIssues(capture), .hegel(reportSettings()))
         func `numbers reported draws across clones`() throws {
             Self.capturedComments.withLock { $0 = [] }

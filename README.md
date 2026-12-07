@@ -125,3 +125,5 @@ test_cases = 10_000
 Select one with `@Test(.hegel.profile("nightly"))`, `HEGEL_DEFAULT_PROFILE=nightly`, or a top-level `default = "nightly"` entry in the file. A custom profile inherits the environment's defaults unless it specifies `extends`; `extends = "base"` selects the plain engine defaults. The engine searches upward from the working directory, or loads the file named by `HEGEL_CONFIG`, and caches the configuration for the process. Invalid configuration is reported as a test error.
 
 Swift settings are explicit overrides: the selected profile is resolved first, then suite overrides and test overrides are applied field by field. For example, a test using `.hegel.verbosity(.quiet)` retains its suite's case count and seed. `@Test(.hegel.profile("nightly").testCases(2_000))` overrides only the profile's case count.
+
+Profiles can also be registered from Swift, before the properties that select them start: `try Settings.registerProfile("nightly", Settings(profile: "ci", testCases: 10_000))`. `Settings.setDefaultProfile(_:)` selects the profile that properties without one of their own resolve. Tests run in parallel, so prefer `hegel.toml` for that.
