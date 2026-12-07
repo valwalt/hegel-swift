@@ -81,6 +81,49 @@ struct PropertyTests {
         #expect(accepted.allSatisfy { $0 == 1 })
     }
 
+    @Suite
+    struct RunErrorTests {
+        private static let calls = Mutex(0)
+
+        @Test(.hegel(generationSettings()))
+        func `reports a failed health check`() {
+            let error = #expect(throws: RunError.self) {
+                try property { tc in
+                    _ = try tc.draw(.integers(in: 0...100))
+                    try tc.assume(false)
+                }
+            }
+            #expect(error?.kind == .failedHealthCheck(.filterTooMuch))
+        }
+
+        @Test(.hegel(generationSettings()).suppressingHealthChecks(.all))
+        func `reports an unsatisfiable property`() {
+            let error = #expect(throws: RunError.self) {
+                try property { tc in
+                    _ = try tc.draw(.integers(in: 0...100))
+                    try tc.assume(false)
+                }
+            }
+            #expect(error?.kind == .unsatisfiable)
+        }
+
+        @Test(.hegel(reportSettings(testCases: 100)).nondeterminismStrictness(.error))
+        func `reports a flaky property under the error strictness`() {
+            Self.calls.withLock { $0 = 0 }
+            let error = #expect(throws: RunError.self) {
+                try property { tc in
+                    let value = try tc.draw(.integers(in: 0...100))
+                    let call = Self.calls.withLock { calls in
+                        calls += 1
+                        return calls
+                    }
+                    #expect(value <= 10 || !call.isMultiple(of: 3))
+                }
+            }
+            #expect(error?.kind == .flaky)
+        }
+    }
+
     @Test(.hegel(generationSettings(testCases: 1)))
     func `propagates cancellation`() {
         #expect(throws: CancellationError.self) {

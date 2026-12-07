@@ -18,7 +18,7 @@ struct RunFailure {
 enum RunSummary {
     case passed
     case failed([RunFailure])
-    case error(String)
+    case error(RunError)
 }
 
 @safe
@@ -104,18 +104,35 @@ struct Run: ~Copyable {
         case HEGEL_RUN_STATUS_FAILED:
             return .failed(try unsafe failures(in: result))
         case HEGEL_RUN_STATUS_ERROR:
-            var error: UnsafePointer<hegel_string_t>?
-            try context.check(
-                unsafe hegel_run_result_error(context.handle, result, &error)
-            )
-            guard let error = unsafe error else {
-                return .error(
-                    "Hegel ended the run without an error message."
-                )
-            }
-            return .error(unsafe String(error.pointee))
+            return .error(try unsafe error(in: result))
         default:
             throw HegelError("Hegel returned an unknown run status.")
+        }
+    }
+
+    private func error(in result: OpaquePointer) throws -> RunError {
+        var message: UnsafePointer<hegel_string_t>?
+        var kind = HEGEL_RUN_ERROR_NONE
+        var healthCheck: UInt32 = 0
+        try context.check(unsafe hegel_run_result_error(context.handle, result, &message))
+        try context.check(
+            unsafe hegel_run_result_error_kind(context.handle, result, &kind, &healthCheck)
+        )
+        let description =
+            unsafe message.map { unsafe String($0.pointee) }
+            ?? "Hegel ended the run without an error message."
+        switch kind {
+        case HEGEL_RUN_ERROR_HEALTH_CHECK:
+            return RunError(
+                .failedHealthCheck(Settings.HealthChecks(rawValue: healthCheck)),
+                description: description,
+            )
+        case HEGEL_RUN_ERROR_FLAKY, HEGEL_RUN_ERROR_NONDETERMINISTIC:
+            return RunError(.flaky, description: description)
+        case HEGEL_RUN_ERROR_UNSATISFIABLE:
+            return RunError(.unsatisfiable, description: description)
+        default:
+            return RunError(.other, description: description)
         }
     }
 
@@ -306,8 +323,8 @@ private struct PropertyRunner: ~Copyable {
                 )
             }
             return []
-        case .error(let message):
-            throw HegelError(message)
+        case .error(let error):
+            throw error
         case .failed(let failures):
             if try settings.shouldPrintReproduction() {
                 for case let reproduction? in failures.map(\.reproduction) {
