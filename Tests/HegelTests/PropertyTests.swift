@@ -148,21 +148,10 @@ struct PropertyTests {
 
     @Suite
     struct ThrownErrorTests {
-        private static let capturedIssue = Mutex<Issue?>(nil)
+        private static let issues = CapturedIssues(where: { $0.comments == minimalIntegerComment })
 
-        @Test(
-            .compactMapIssues { issue in
-                guard issue.comments == minimalIntegerComment else {
-                    return issue
-                }
-                ThrownErrorTests.capturedIssue.withLock { $0 = issue }
-                return nil
-            },
-            .hegel(searchSettings()),
-        )
+        @Test(ThrownErrorTests.issues, .hegel(searchSettings()))
         func `shrinks thrown errors`() throws {
-            Self.capturedIssue.withLock { $0 = nil }
-
             try property { tc in
                 let value = try tc.draw(.integers(in: 0...100))
                 guard value < 5 else {
@@ -170,7 +159,7 @@ struct PropertyTests {
                 }
             }
 
-            let issue = try #require(Self.capturedIssue.withLock { $0 })
+            let issue = try #require(Self.issues.values.last)
             let failure = try #require(issue.error as? BoundaryFailure)
             #expect(failure.value == 5)
         }
@@ -178,27 +167,16 @@ struct PropertyTests {
 
     @Suite
     struct ExpectationTests {
-        private static let capturedIssue = Mutex<Issue?>(nil)
+        private static let issues = CapturedIssues(where: { $0.comments == minimalIntegerComment })
 
-        @Test(
-            .compactMapIssues { issue in
-                guard issue.comments == minimalIntegerComment else {
-                    return issue
-                }
-                ExpectationTests.capturedIssue.withLock { $0 = issue }
-                return nil
-            },
-            .hegel(searchSettings()),
-        )
+        @Test(ExpectationTests.issues, .hegel(searchSettings()))
         func `shrinks Swift Testing expectations`() throws {
-            Self.capturedIssue.withLock { $0 = nil }
-
             try property { tc in
                 let value = try tc.draw(.integers(in: 0...100))
                 #expect(value < 5)
             }
 
-            let issue = try #require(Self.capturedIssue.withLock { $0 })
+            let issue = try #require(Self.issues.values.last)
             #expect(String(describing: issue).contains("< 5"))
         }
     }
@@ -238,7 +216,7 @@ struct PropertyTests {
 
     @Suite
     struct DatabaseTests {
-        private static let capturedIssueCount = Mutex(0)
+        private static let issues = CapturedIssues(where: { $0.comments == minimalIntegerComment })
         private static let propertyCalls = Mutex(0)
 
         private static var path: String {
@@ -273,13 +251,7 @@ struct PropertyTests {
                 false
                 #endif
             },
-            .compactMapIssues { issue in
-                guard issue.comments == minimalIntegerComment else {
-                    return issue
-                }
-                DatabaseTests.capturedIssueCount.withLock { $0 += 1 }
-                return nil
-            },
+            DatabaseTests.issues,
             .hegel(DatabaseTests.settings),
         )
         func `reuses persisted counterexamples`() throws {
@@ -287,7 +259,6 @@ struct PropertyTests {
             defer {
                 try? FileManager.default.removeItem(atPath: Self.path)
             }
-            Self.capturedIssueCount.withLock { $0 = 0 }
             Self.propertyCalls.withLock { $0 = 0 }
 
             try Self.runProperty()
@@ -298,7 +269,7 @@ struct PropertyTests {
             let reuseCalls = Self.propertyCalls.withLock { $0 }
 
             #expect(reuseCalls < explorationCalls)
-            #expect(Self.capturedIssueCount.withLock { $0 } == 2)
+            #expect(Self.issues.values.count == 2)
         }
     }
 
@@ -307,21 +278,14 @@ struct PropertyTests {
         private struct Flake: Error {}
 
         private static let calls = Mutex(0)
-        private static let capturedIssue = Mutex<Issue?>(nil)
+        private static let issues = CapturedIssues(where: { $0.error is HegelError })
 
         @Test(
-            .compactMapIssues { issue in
-                guard issue.error is HegelError else {
-                    return issue
-                }
-                NondeterminismTests.capturedIssue.withLock { $0 = issue }
-                return nil
-            },
+            NondeterminismTests.issues,
             .hegel(reportSettings(testCases: 100)),
         )
         func `reports a failure its replay misses from the run's report`() throws {
             Self.calls.withLock { $0 = 0 }
-            Self.capturedIssue.withLock { $0 = nil }
 
             try property { tc in
                 let value = try tc.draw(.integers(in: 0...100))
@@ -336,7 +300,7 @@ struct PropertyTests {
                 }
             }
 
-            let issue = try #require(Self.capturedIssue.withLock { $0 })
+            let issue = try #require(Self.issues.values.last)
             let description = try #require((issue.error as? HegelError)?.description)
             #expect(description.hasPrefix("The failure did not recur when replayed"))
             #expect(description.contains("Flake()"))
@@ -351,30 +315,14 @@ struct PropertyTests {
     struct ReportTests {
         private struct Failure: Error {}
 
-        private static let capturedComments = Mutex<[[Comment]]>([])
-
-        /// Captures the issues of failing properties: those annotated with a
+        /// The comments of failing properties' issues: those annotated with a
         /// reproduction, and the boundary failures of a reproduced property.
-        private static func capture(_ issue: Issue) -> Issue? {
-            let reproduction = issue.comments.last?.rawValue.hasPrefix("Hegel reproduction: ")
-            guard reproduction == true || issue.error is BoundaryFailure else {
-                return issue
-            }
-            capturedComments.withLock { $0.append(issue.comments) }
-            return nil
+        private static let reports = CapturedIssues { issue in
+            issue.hasReproduction || issue.error is BoundaryFailure ? issue.comments : nil
         }
 
-        /// What each captured issue says the failing test case printed.
-        private static var printedOutputs: [String] {
-            capturedComments.withLock { comments in
-                comments.map { $0.dropLast().map(\.rawValue).joined(separator: "\n") }
-            }
-        }
-
-        @Test(.compactMapIssues(capture), .hegel(reportSettings()))
+        @Test(ReportTests.reports, .hegel(reportSettings()))
         func `annotates an expectation with everything the failing test case printed`() throws {
-            Self.capturedComments.withLock { $0 = [] }
-
             try property { tc in
                 let value = try tc.draw(.integers(in: 0...100))
                 #expect(value < 5)
@@ -382,13 +330,11 @@ struct PropertyTests {
             }
 
             // The run's report, unlike the replay, has seen the whole test case.
-            #expect(Self.printedOutputs == ["let draw1 = 5\nchecked 5"])
+            #expect(Self.reports.printedOutputs == ["let draw1 = 5\nchecked 5"])
         }
 
-        @Test(.compactMapIssues(capture), .hegel.reproducing(minimalIntegerReproduction))
+        @Test(ReportTests.reports, .hegel.reproducing(minimalIntegerReproduction))
         func `annotates a reproduced failure without its reproduction`() throws {
-            Self.capturedComments.withLock { $0 = [] }
-
             try property { tc in
                 let value = try tc.draw(.integers(in: 0...100), named: "value")
                 tc.note("checking \(value)")
@@ -397,16 +343,14 @@ struct PropertyTests {
                 }
             }
 
-            #expect(Self.capturedComments.withLock { $0 } == [["let value1 = 5\nchecking 5"]])
+            #expect(Self.reports.values == [["let value1 = 5\nchecking 5"]])
         }
 
         @Test(
-            .compactMapIssues(capture),
+            ReportTests.reports,
             .hegel(reportSettings(testCases: 200)).reportMultipleFailures(),
         )
         func `reports each distinct failure with what it printed`() throws {
-            Self.capturedComments.withLock { $0 = [] }
-
             try property { tc in
                 let value = try tc.draw(.integers(in: 0...100))
                 if value > 50 {
@@ -416,20 +360,18 @@ struct PropertyTests {
                 }
             }
 
-            #expect(Set(Self.printedOutputs) == ["let draw1 = 51", "let draw1 = 11"])
-            #expect(Self.printedOutputs.count == 2)
+            #expect(Set(Self.reports.printedOutputs) == ["let draw1 = 51", "let draw1 = 11"])
+            #expect(Self.reports.printedOutputs.count == 2)
         }
 
         @Test(
-            .compactMapIssues(capture),
+            ReportTests.reports,
             .hegel.reproducing(minimalIntegerReproduction).reproducing(
                 fiftyReproduction,
                 zeroReproduction,
             ),
         )
         func `replays every reproduction it is given`() throws {
-            Self.capturedComments.withLock { $0 = [] }
-
             try property { tc in
                 let value = try tc.draw(.integers(in: 0...100), named: "value")
                 guard value < 5 else {
@@ -439,27 +381,23 @@ struct PropertyTests {
 
             // The reproduction of 0 no longer fails, and is not reported.
             #expect(
-                Self.capturedComments.withLock { $0 } == [["let value1 = 5"], ["let value1 = 50"]]
+                Self.reports.values == [["let value1 = 5"], ["let value1 = 50"]]
             )
         }
 
-        @Test(.compactMapIssues(capture), .hegel(reportSettings(testCases: 100)))
+        @Test(ReportTests.reports, .hegel(reportSettings(testCases: 100)))
         func `reports an issue recorded before a failed assumption`() throws {
-            Self.capturedComments.withLock { $0 = [] }
-
             try property { tc in
                 let value = try tc.draw(.integers(in: 0...100))
                 #expect(value < 50)
                 try tc.assume(value < 50)
             }
 
-            #expect(Self.printedOutputs == ["let draw1 = 50"])
+            #expect(Self.reports.printedOutputs == ["let draw1 = 50"])
         }
 
-        @Test(.compactMapIssues(capture), .hegel(reportSettings()))
+        @Test(ReportTests.reports, .hegel(reportSettings()))
         func `numbers reported draws across clones`() throws {
-            Self.capturedComments.withLock { $0 = [] }
-
             try property { tc in
                 _ = try tc.draw(.constant(1))
                 _ = try tc.draw(.constant(2), named: "count")
@@ -472,15 +410,14 @@ struct PropertyTests {
             }
 
             #expect(
-                Self.printedOutputs == [
+                Self.reports.printedOutputs == [
                     "let draw1 = 1\nlet count1 = 2\nlet draw2 = 3\nlet count2 = 4"
                 ]
             )
         }
 
-        @Test(.compactMapIssues(capture), .hegel(reportSettings()))
+        @Test(ReportTests.reports, .hegel(reportSettings()))
         func `reports a value drawn inside a generator as part of it`() throws {
-            Self.capturedComments.withLock { $0 = [] }
             let sums = Gen { tc in
                 try tc.draw(.constant(1)) + tc.draw(.constant(2))
             }
@@ -490,13 +427,11 @@ struct PropertyTests {
                 throw Failure()
             }
 
-            #expect(Self.printedOutputs == ["let draw1 = 3"])
+            #expect(Self.reports.printedOutputs == ["let draw1 = 3"])
         }
 
-        @Test(.compactMapIssues(capture), .hegel(reportSettings()))
+        @Test(ReportTests.reports, .hegel(reportSettings()))
         func `reports nothing of a draw that throws`() throws {
-            Self.capturedComments.withLock { $0 = [] }
-
             try property { tc in
                 _ = try tc.draw(.constant(1))
                 _ = try? tc.draw(.tuple(.constant(2), .constant(3).map { _ in throw Failure() }))
@@ -505,7 +440,7 @@ struct PropertyTests {
             }
 
             // The failed draw took its name before it threw.
-            #expect(Self.printedOutputs == ["let draw1 = 1\nlet draw3 = 4"])
+            #expect(Self.reports.printedOutputs == ["let draw1 = 1\nlet draw3 = 4"])
         }
     }
 

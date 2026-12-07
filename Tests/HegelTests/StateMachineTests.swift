@@ -77,26 +77,15 @@ struct StateMachineTests {
     struct InitialInvariantTests {
         private struct Failure: Error {}
 
-        private static let capturedIssue = Mutex<Issue?>(nil)
+        private static let issues = CapturedIssues(where: { $0.error is Failure })
 
-        @Test(
-            .compactMapIssues { issue in
-                guard issue.error is Failure else {
-                    return issue
-                }
-                InitialInvariantTests.capturedIssue.withLock { $0 = issue }
-                return nil
-            },
-            .hegel(reportSettings()),
-        )
+        @Test(InitialInvariantTests.issues, .hegel(reportSettings()))
         func `reports failures from the initial invariant check`() async throws {
-            Self.capturedIssue.withLock { $0 = nil }
-
             try await property { tc in
                 try await tc.run(Machine())
             }
 
-            let issue = try #require(Self.capturedIssue.withLock { $0 })
+            let issue = try #require(Self.issues.values.last)
             #expect(
                 issue.comments.first == """
                     Checking invariants on the initial state.
@@ -124,37 +113,19 @@ struct StateMachineTests {
             var steps: Int
         }
 
-        private struct CapturedFailure {
-            var issue: Issue
-            var failure: Failure
-        }
+        private static let issues = CapturedIssues(where: { $0.error is Failure })
 
-        private static let capturedFailure = Mutex<CapturedFailure?>(nil)
-
-        @Test(
-            .compactMapIssues { issue in
-                guard let failure = issue.error as? Failure else {
-                    return issue
-                }
-                ShrinkingTests.capturedFailure.withLock {
-                    $0 = CapturedFailure(issue: issue, failure: failure)
-                }
-                return nil
-            },
-            .hegel(reportSettings(testCases: 200)),
-        )
+        @Test(ShrinkingTests.issues, .hegel(reportSettings(testCases: 200)))
         func `shrinks rule sequences and reports each step`() async throws {
-            Self.capturedFailure.withLock { $0 = nil }
-
             try await property { tc in
                 try await tc.run(Machine())
             }
 
-            let captured = try #require(Self.capturedFailure.withLock { $0 })
-            #expect(captured.failure.steps == 3)
+            let issue = try #require(Self.issues.values.last)
+            #expect((issue.error as? Failure)?.steps == 3)
             // Each rule body reports its draws beneath its step, numbered afresh.
             #expect(
-                captured.issue.comments.first == """
+                issue.comments.first == """
                     Checking invariants on the initial state.
                     Step 1: increment {
                       let amount1 = 1
@@ -192,29 +163,17 @@ struct StateMachineTests {
 
     @Suite
     struct ExpectationTests {
-        private static let capturedComments = Mutex<[Comment]?>(nil)
+        private static let reports = CapturedIssues { $0.hasReproduction ? $0.comments : nil }
 
-        @Test(
-            .compactMapIssues { issue in
-                let reproduction = issue.comments.last?.rawValue.hasPrefix("Hegel reproduction: ")
-                guard reproduction == true else {
-                    return issue
-                }
-                ExpectationTests.capturedComments.withLock { $0 = issue.comments }
-                return nil
-            },
-            .hegel(reportSettings(testCases: 200)),
-        )
+        @Test(ExpectationTests.reports, .hegel(reportSettings(testCases: 200)))
         func `reports the whole step an expectation failed in`() async throws {
-            Self.capturedComments.withLock { $0 = nil }
-
             try await property { tc in
                 try await tc.run(Machine())
             }
 
             // The expectation fails before its step ends, yet the report has
             // the step's draws and the lines that close it.
-            let comments = try #require(Self.capturedComments.withLock { $0 })
+            let comments = try #require(Self.reports.values.last)
             #expect(
                 comments.first == """
                     Step 1: increment {

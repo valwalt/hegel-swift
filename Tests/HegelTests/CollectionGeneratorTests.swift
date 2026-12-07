@@ -200,21 +200,10 @@ struct CollectionGeneratorTests {
             var values: [Int]
         }
 
-        private static let capturedFailure = Mutex<Failure?>(nil)
+        private static let failures = CapturedIssues { $0.error as? Failure }
 
-        @Test(
-            .compactMapIssues { issue in
-                guard let failure = issue.error as? Failure else {
-                    return issue
-                }
-                ShrinkingTests.capturedFailure.withLock { $0 = failure }
-                return nil
-            },
-            .hegel(searchSettings()),
-        )
+        @Test(ShrinkingTests.failures, .hegel(searchSettings()))
         func `shrinks collection structure and elements`() throws {
-            Self.capturedFailure.withLock { $0 = nil }
-
             try property { tc in
                 let values = try tc.draw(
                     .arrays(of: .integers(in: 0...100), size: 0...10)
@@ -224,28 +213,17 @@ struct CollectionGeneratorTests {
                 }
             }
 
-            let failure = try #require(Self.capturedFailure.withLock { $0 })
+            let failure = try #require(Self.failures.values.last)
             #expect(failure.values == [0, 0])
         }
 
-        @Test(
-            .compactMapIssues { issue in
-                guard let failure = issue.error as? Failure else {
-                    return issue
-                }
-                ShrinkingTests.capturedFailure.withLock { $0 = failure }
-                return nil
-            },
-            .hegel(searchSettings()),
-        )
+        @Test(ShrinkingTests.failures, .hegel(searchSettings()))
         func `shrinks permutations toward the supplied order`() throws {
-            Self.capturedFailure.withLock { $0 = nil }
-
             try property { tc in
                 throw Failure(values: try tc.draw(.permutations(of: [3, 1, 2])))
             }
 
-            let failure = try #require(Self.capturedFailure.withLock { $0 })
+            let failure = try #require(Self.failures.values.last)
             #expect(failure.values == [3, 1, 2])
         }
     }

@@ -1,6 +1,5 @@
 import CHegel
 import Hegel
-import Synchronization
 import Testing
 
 private struct FilterFailure: Error {}
@@ -225,48 +224,25 @@ struct GeneratorCombinatorTests {
 
     @Suite
     struct OrderedSamplingTests {
-        private static let minimum = Mutex<Int?>(nil)
+        private static let failures = CapturedIssues { ($0.error as? SampleFailure)?.value }
 
-        @Test(
-            .compactMapIssues { issue in
-                guard let failure = issue.error as? SampleFailure else {
-                    return issue
-                }
-                OrderedSamplingTests.minimum.withLock { $0 = failure.value }
-                return nil
-            },
-            .hegel(searchSettings()),
-        )
+        @Test(OrderedSamplingTests.failures, .hegel(searchSettings()))
         func `shrinks in collection order`() throws {
-            Self.minimum.withLock { $0 = nil }
-
             try property { tc in
                 let value = try tc.draw(.sampled(from: [30, 20, 10]))
                 throw SampleFailure(value: value)
             }
 
-            #expect(Self.minimum.withLock { $0 } == 30)
+            #expect(Self.failures.values.last == 30)
         }
     }
 
     @Suite
     struct ExplicitlySortedSamplingTests {
-        private static let minimum = Mutex<Int?>(nil)
+        private static let failures = CapturedIssues { ($0.error as? SampleFailure)?.value }
 
-        @Test(
-            .compactMapIssues { issue in
-                guard let failure = issue.error as? SampleFailure else {
-                    return issue
-                }
-                ExplicitlySortedSamplingTests.minimum.withLock {
-                    $0 = failure.value
-                }
-                return nil
-            },
-            .hegel(searchSettings()),
-        )
+        @Test(ExplicitlySortedSamplingTests.failures, .hegel(searchSettings()))
         func `shrinks in the supplied order`() throws {
-            Self.minimum.withLock { $0 = nil }
             let values = AnyCollection([30, 20, 10])
 
             try property { tc in
@@ -274,7 +250,7 @@ struct GeneratorCombinatorTests {
                 throw SampleFailure(value: value)
             }
 
-            #expect(Self.minimum.withLock { $0 } == 10)
+            #expect(Self.failures.values.last == 10)
         }
     }
 }

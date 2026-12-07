@@ -1,5 +1,4 @@
 import Hegel
-import Synchronization
 import Testing
 
 @Suite(.serialized)
@@ -15,23 +14,7 @@ struct RepeatTests {
         }
     }
 
-    private static let capturedComments = Mutex<[[Comment]]>([])
-
-    private static func capture(_ issue: Issue) -> Issue? {
-        let reproduction = issue.comments.last?.rawValue.hasPrefix("Hegel reproduction: ")
-        guard reproduction == true else {
-            return issue
-        }
-        capturedComments.withLock { $0.append(issue.comments) }
-        return nil
-    }
-
-    /// What each captured issue says the failing test case printed.
-    private static var printedOutputs: [String] {
-        capturedComments.withLock { comments in
-            comments.map { $0.dropLast().map(\.rawValue).joined(separator: "\n") }
-        }
-    }
+    private static let reports = CapturedIssues { $0.hasReproduction ? $0.comments : nil }
 
     /// Two iterations of 10 are the fewest that sum to 20, each reported
     /// under its heading with the draws numbered across iterations.
@@ -42,10 +25,8 @@ struct RepeatTests {
           let draw2 = 10
         """
 
-    @Test(.compactMapIssues(capture), .hegel(reportSettings(testCases: 200)))
+    @Test(RepeatTests.reports, .hegel(reportSettings(testCases: 200)))
     func `shrinks a loop that throws to its fewest iterations`() throws {
-        Self.capturedComments.withLock { $0 = [] }
-
         try property { tc in
             var total = 0
             try tc.repeat { tc in
@@ -56,13 +37,11 @@ struct RepeatTests {
             }
         }
 
-        #expect(Self.printedOutputs == [Self.minimalLoop])
+        #expect(Self.reports.printedOutputs == [Self.minimalLoop])
     }
 
-    @Test(.compactMapIssues(capture), .hegel(reportSettings(testCases: 200)))
+    @Test(RepeatTests.reports, .hegel(reportSettings(testCases: 200)))
     func `shrinks a loop that records an issue to its fewest iterations`() async throws {
-        Self.capturedComments.withLock { $0 = [] }
-
         try await property { tc in
             let tally = Tally()
             try await tc.repeat { tc in
@@ -71,7 +50,7 @@ struct RepeatTests {
             }
         }
 
-        #expect(Self.printedOutputs == [Self.minimalLoop])
+        #expect(Self.reports.printedOutputs == [Self.minimalLoop])
     }
 
     @Test(.hegel(generationSettings(testCases: 3)))
@@ -92,10 +71,8 @@ struct RepeatTests {
         #expect(continuedAfterRejection)
     }
 
-    @Test(.compactMapIssues(capture), .hegel(reportSettings()))
+    @Test(RepeatTests.reports, .hegel(reportSettings()))
     func `attributes a worker's output to it`() throws {
-        Self.capturedComments.withLock { $0 = [] }
-
         try property { tc in
             let worker = try tc.clone()
             try worker.setWorker(1)
@@ -103,7 +80,7 @@ struct RepeatTests {
             throw Overdrawn()
         }
 
-        let output = try #require(Self.printedOutputs.first)
+        let output = try #require(Self.reports.printedOutputs.first)
         #expect(output.hasPrefix("[worker 1 +"))
         #expect(output.hasSuffix("ms] let draw1 = 3"))
     }
