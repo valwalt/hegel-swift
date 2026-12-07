@@ -183,9 +183,7 @@ struct GeneratorCombinatorTests {
     @Test(.hegel(generationSettings(testCases: 3)))
     func `filter propagates predicate errors without leaving an open span`() throws {
         let generator = Gen { _ in 0 }
-            .filter { _ throws(FilterFailure) -> Bool in
-                throw FilterFailure()
-            }
+            .filter { _ in throw FilterFailure() }
 
         try property { tc in
             #expect(throws: FilterFailure.self) {
