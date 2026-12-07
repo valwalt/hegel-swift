@@ -13,10 +13,16 @@ package final class _HegelIssueContext: Sendable {
         package var description: String
     }
 
+    private struct PrintedOutput {
+        var lines: [String] = []
+        var isFinished = false
+    }
+
     let phase: Phase
     let owner: _HegelErrorReporter?
     private let fallbackOrigin: String
     private let firstIssue = Mutex<RecordedIssue?>(nil)
+    private let printed = Mutex(PrintedOutput())
     private let stateMachineRules = Mutex<[String]?>(nil)
 
     init(
@@ -39,9 +45,7 @@ package final class _HegelIssueContext: Sendable {
 
     /// Records an issue and returns whether it was the first for this attempt.
     package func record(_ sourceLocation: SourceLocation?, description: String) -> Bool {
-        let origin = sourceLocation.map {
-            "\($0.fileID):\($0.line):\($0.column)"
-        } ?? fallbackOrigin
+        let origin = sourceLocation.map { "\($0.fileID):\($0.line):\($0.column)" } ?? fallbackOrigin
         return firstIssue.withLock { firstIssue in
             guard firstIssue == nil else { return false }
             firstIssue = RecordedIssue(origin: origin, description: description)
@@ -55,6 +59,25 @@ package final class _HegelIssueContext: Sendable {
 
     var hasRecordedIssue: Bool {
         recordedIssue != nil
+    }
+
+    /// Records a line the replayed test case printed.
+    func recordPrintedLine(_ line: String) {
+        printed.withLock { output in
+            guard !output.isFinished else { return }
+            output.lines.append(line)
+        }
+    }
+
+    /// Stops recording printed lines as the test case completes. What libhegel
+    /// prints then, the failure's diagnostic, would repeat the issue.
+    func finishPrintedOutput() {
+        printed.withLock { $0.isFinished = true }
+    }
+
+    /// What the replayed test case printed so far: its draws and notes.
+    var printedOutput: String {
+        printed.withLock { $0.lines.joined(separator: "\n") }
     }
 
     func beginStateMachine() {

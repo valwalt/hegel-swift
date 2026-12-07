@@ -96,7 +96,19 @@ For stateful tests, `@StateMachine` collects methods marked with `@Rule` and `@I
 
 ## Failures and configuration
 
-The library suppresses intermediate expectation failures while searching and shrinking. Swift Testing reports the failure from the minimized case with a reproduction blob attached. To replay it, temporarily use `@Test(.hegel.reproducing("..."))`, then remove the reproduction setting to resume normal exploration.
+The library suppresses intermediate expectation failures while searching and shrinking. Swift Testing reports the failure from the minimized case, with the values it drew and a reproduction blob attached:
+
+```
+Test sortedness() recorded an issue at Example.swift:10:9: Expectation failed: values.sorted() == values || index > 5
+let draw1 = [1, 0]
+let index1 = 0
+checking 2 values
+Hegel reproduction: AXicY2NgYGBkZOBiBNNQBgOQgDAAAzkALg==
+```
+
+Each `testCase.draw` reports its value as `let drawN`, numbered per test case; `testCase.draw(_:named:)` numbers its values under a name of its own, and `testCase.note(_:)` adds a line of text. Values drawn inside a generator, such as in a `Gen` closure, are part of that generator's value and are not reported on their own. An expectation failure reports what the case printed before it; a thrown error reports everything. A quiet verbosity reports nothing.
+
+To replay a failure, temporarily use `@Test(.hegel.reproducing("..."))`, then remove the reproduction setting to resume normal exploration.
 
 Hegel resolves settings from an engine profile when a property starts. Local runs use `development`: up to 100 valid cases, with failures stored under `.hegel/examples`. Add `.hegel/` to your `.gitignore`. Recognized CI environments select `ci`, which disables the database, enables deterministic unseeded runs, and prints a copy-pasteable reproduction trait.
 

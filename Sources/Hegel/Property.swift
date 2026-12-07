@@ -292,14 +292,11 @@ private struct PropertyRunner: ~Copyable {
         _ replay: ReplayRequest,
         _ property: (borrowing TestCase) throws -> Void,
     ) throws {
-        let testCase = try makeReplay(replay.reproduction, settings: settings)
-        let attempt = PropertyAttempt(
-            scope: scope,
-            origin: replay.origin,
-            phase: .replaying(
-                reproduction: replay.reproduction,
-                failureExpected: replay.failureExpected,
-            ),
+        let attempt = replayAttempt(replay)
+        let testCase = try makeReplay(
+            replay.reproduction,
+            settings: settings,
+            printingTo: attempt.issueContext,
         )
         try attempt.run(consume testCase, property)
     }
@@ -308,8 +305,17 @@ private struct PropertyRunner: ~Copyable {
         _ replay: ReplayRequest,
         _ property: (borrowing TestCase) async throws -> Void,
     ) async throws {
-        let testCase = try makeReplay(replay.reproduction, settings: settings)
-        let attempt = PropertyAttempt(
+        let attempt = replayAttempt(replay)
+        let testCase = try makeReplay(
+            replay.reproduction,
+            settings: settings,
+            printingTo: attempt.issueContext,
+        )
+        try await attempt.run(consume testCase, property)
+    }
+
+    private func replayAttempt(_ replay: ReplayRequest) -> PropertyAttempt {
+        PropertyAttempt(
             scope: scope,
             origin: replay.origin,
             phase: .replaying(
@@ -317,7 +323,6 @@ private struct PropertyRunner: ~Copyable {
                 failureExpected: replay.failureExpected,
             ),
         )
-        try await attempt.run(consume testCase, property)
     }
 }
 
@@ -396,6 +401,7 @@ private struct PropertyAttempt {
         if let error = error as? CancellationError {
             throw error
         }
+        issueContext.finishPrintedOutput()
         switch phase {
         case .exploring:
             let status: TestStatus
@@ -482,9 +488,12 @@ private func summaryLine(_ message: String) -> String {
     return "\(lines[0]) …"
 }
 
+/// Starts a replay that records what it prints in `issueContext`, which must
+/// outlive the test case: the attempt running it holds the context.
 func makeReplay(
     _ reproduction: String,
     settings: borrowing CSettings,
+    printingTo issueContext: _HegelIssueContext,
 ) throws -> TestCase {
     let context = try Context()
     var handle: OpaquePointer?
@@ -494,8 +503,8 @@ func makeReplay(
                 context.handle,
                 settings.handle,
                 reproduction,
-                hegel_output_stderr_callback(),
-                nil,
+                recordPrintedLine,
+                Unmanaged.passUnretained(issueContext).toOpaque(),
                 &handle,
             )
         )
@@ -509,4 +518,11 @@ func makeReplay(
         _ = unsafe hegel_test_case_free(context.handle, handle)
         throw error
     }
+}
+
+private let recordPrintedLine: hegel_output_callback_t = { issueContext, line, count in
+    guard let issueContext = unsafe issueContext else { return }
+    let context = unsafe Unmanaged<_HegelIssueContext>.fromOpaque(issueContext)
+        .takeUnretainedValue()
+    context.recordPrintedLine(unsafe String(hegel_string_t(data: line, len: count)))
 }

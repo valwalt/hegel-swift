@@ -61,6 +61,7 @@ public struct HegelTrait: TestTrait, SuiteTrait, TestScoping {
                         return nil
                     }
                     return issue.withHegelContext(
+                        printedOutput: context.printedOutput,
                         reproduction: reproduction,
                         stateMachineRules: context.stateMachineRuleTrace,
                     )
@@ -170,10 +171,16 @@ extension Trait where Self == HegelTrait {
 }
 
 extension Issue {
+    /// Annotates the replay's first issue. An issue recorded mid-replay sees
+    /// what the test case printed up to that point.
     fileprivate consuming func withHegelContext(
+        printedOutput: String,
         reproduction: String,
         stateMachineRules: [String]?,
     ) -> Self {
+        if !printedOutput.isEmpty {
+            comments.append(Comment(rawValue: printedOutput))
+        }
         comments.append("Hegel reproduction: \(reproduction)")
         if let stateMachineRules {
             let steps =

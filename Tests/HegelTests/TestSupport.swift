@@ -18,3 +18,12 @@ func searchSettings(testCases: UInt64 = 200) -> Settings {
         database: .disabled,
     )
 }
+
+/// Reports what failing test cases print, at the engine's normal verbosity.
+func reportSettings(testCases: UInt64 = 10) -> Settings {
+    Settings(
+        testCases: testCases,
+        seed: .fixed(0xC0FFEE),
+        database: .disabled,
+    )
+}

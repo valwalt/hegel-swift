@@ -261,4 +261,132 @@ struct PropertyTests {
             #expect(Self.capturedIssueCount.withLock { $0 } == 2)
         }
     }
+
+    @Suite(.serialized)
+    struct ReportTests {
+        private struct Failure: Error {}
+
+        private static let capturedComments = Mutex<[[Comment]]>([])
+
+        private static func capture(_ issue: Issue) -> Issue? {
+            guard issue.comments.last?.rawValue.hasPrefix("Hegel reproduction: ") == true else {
+                return issue
+            }
+            capturedComments.withLock { $0.append(issue.comments) }
+            return nil
+        }
+
+        /// What each captured issue says the replay printed.
+        private static var printedOutputs: [String] {
+            capturedComments.withLock { comments in
+                comments.map { $0.dropLast().map(\.rawValue).joined(separator: "\n") }
+            }
+        }
+
+        @Test(.compactMapIssues(capture), .hegel.reproducing(minimalIntegerReproduction))
+        func `annotates an expectation with what the replay printed before it`() throws {
+            Self.capturedComments.withLock { $0 = [] }
+
+            try property { tc in
+                let value = try tc.draw(.integers(in: 0...100))
+                tc.note("checking \(value)")
+                #expect(value < 5)
+            }
+
+            #expect(
+                Self.capturedComments.withLock { $0 } == [
+                    ["let draw1 = 5\nchecking 5"] + minimalIntegerComment
+                ]
+            )
+        }
+
+        @Test(.compactMapIssues(capture), .hegel.reproducing(minimalIntegerReproduction))
+        func `annotates a thrown error with everything the replay printed`() throws {
+            Self.capturedComments.withLock { $0 = [] }
+
+            try property { tc in
+                let value = try tc.draw(.integers(in: 0...100), named: "value")
+                tc.note("checking \(value)")
+                guard value < 5 else {
+                    throw BoundaryFailure(value: value)
+                }
+            }
+
+            #expect(
+                Self.capturedComments.withLock { $0 } == [
+                    ["let value1 = 5\nchecking 5"] + minimalIntegerComment
+                ]
+            )
+        }
+
+        @Test(.compactMapIssues(capture), .hegel(reportSettings()))
+        func `numbers reported draws across clones`() throws {
+            Self.capturedComments.withLock { $0 = [] }
+
+            try property { tc in
+                _ = try tc.draw(.constant(1))
+                _ = try tc.draw(.constant(2), named: "count")
+                do {
+                    let clone = try tc.clone()
+                    _ = try clone.draw(.constant(3))
+                }
+                _ = try tc.draw(.constant(4), named: "count")
+                throw Failure()
+            }
+
+            #expect(
+                Self.printedOutputs == [
+                    "let draw1 = 1\nlet count1 = 2\nlet draw2 = 3\nlet count2 = 4"
+                ]
+            )
+        }
+
+        @Test(.compactMapIssues(capture), .hegel(reportSettings()))
+        func `reports a value drawn inside a generator as part of it`() throws {
+            Self.capturedComments.withLock { $0 = [] }
+            let sums = Gen { tc in
+                try tc.draw(.constant(1)) + tc.draw(.constant(2))
+            }
+
+            try property { tc in
+                _ = try tc.draw(sums)
+                throw Failure()
+            }
+
+            #expect(Self.printedOutputs == ["let draw1 = 3"])
+        }
+
+        @Test(.compactMapIssues(capture), .hegel(reportSettings()))
+        func `reports nothing of a draw that throws`() throws {
+            Self.capturedComments.withLock { $0 = [] }
+
+            let failing: some Generator<Int> = .constant(3).map { _ in
+                throw Failure()
+            }
+
+            try property { tc in
+                _ = try tc.draw(.constant(1))
+                _ = try? tc.draw(.tuple(.constant(2), failing))
+                _ = try tc.draw(.constant(4))
+                throw Failure()
+            }
+
+            // The failed draw took its name before it threw.
+            #expect(Self.printedOutputs == ["let draw1 = 1\nlet draw3 = 4"])
+        }
+    }
+
+    @Test(.hegel(generationSettings(testCases: 3)))
+    func `formats notes only when they are reported`() throws {
+        var formatted = false
+        func message() -> String {
+            formatted = true
+            return "unreported"
+        }
+
+        try property { tc in
+            tc.note(message())
+        }
+        #expect(!formatted)
+    }
 }
