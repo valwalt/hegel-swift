@@ -12,9 +12,14 @@ struct ScalarGeneratorTests {
                 .integers(in: (UInt64.max - 100)...UInt64.max)
             )
 
+            let wide = try tc.draw(.integers(in: Int128.min...(Int128.min + 100)))
+            let unsignedWide = try tc.draw(.integers(in: (UInt128.max - 100)...UInt128.max))
+
             #expect((-128 ... -100).contains(closed))
             #expect((-10..<10).contains(halfOpen))
             #expect(((UInt64.max - 100)...UInt64.max).contains(unsigned))
+            #expect((Int128.min...(Int128.min + 100)).contains(wide))
+            #expect(((UInt128.max - 100)...UInt128.max).contains(unsignedWide))
         }
     }
 
