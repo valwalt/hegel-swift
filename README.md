@@ -24,7 +24,7 @@ Then add its `Hegel` product to your test target:
 The `HegelMacros` trait is enabled by default. To use Hegel without its state-machine macros, add `traits: []` to the package dependency. When working on this repository, `swift test --disable-default-traits` selects that same configuration.
 
 
-The package requires Swift 6.3 or later. The libraries cover these targets:
+The package requires Swift 6.4 or later. The libraries cover these targets:
 
 | Platform                     | Architectures |
 |------------------------------|---------------|
@@ -33,7 +33,7 @@ The package requires Swift 6.3 or later. The libraries cover these targets:
 | Windows (MSVC)               | arm64, x86_64 |
 | WASI Preview 1               | wasm32        |
 
-Wasm uses the matching Swift 6.3 Wasm SDK with `--disable-default-traits --disable-xctest`. The package supplies entropy and monotonic time through WASI. The upstream Wasm backend does not support filesystem persistence, `hegel.toml`, environment-based profile selection, or concurrent state machines. Built-in profiles and explicit Swift settings work on Wasm.
+Wasm uses the matching Swift 6.4 Wasm SDK with `--disable-default-traits --disable-xctest`. The package supplies entropy and monotonic time through WASI. The upstream Wasm backend does not support filesystem persistence, `hegel.toml`, environment-based profile selection, or concurrent state machines. Built-in profiles and explicit Swift settings work on Wasm.
 
 ## Writing a property
 

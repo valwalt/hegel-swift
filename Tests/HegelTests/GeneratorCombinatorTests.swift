@@ -257,14 +257,14 @@ struct GeneratorLabelTests {
             let name = try tc.draw(Gen<String>.strings)
             try tc.assume(!name.utf8.contains(0))
             var expected: UInt64 = 0
-            let result = unsafe name.withCString { name in
+            let result = name.withCString { name in
                 unsafe hegel_label_from_name(nil, name, &expected)
             }
             try #require(result == HEGEL_OK)
             #expect(GeneratorLabel(name).rawValue == expected)
 
             let values = try tc.draw(Gen.arrays(of: Gen<UInt64>.integers))
-            let combined = unsafe values.withUnsafeBufferPointer { values in
+            let combined = values.withUnsafeBufferPointer { values in
                 unsafe hegel_label_combine(nil, values.baseAddress, values.count, &expected)
             }
             try #require(combined == HEGEL_OK)

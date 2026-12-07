@@ -150,7 +150,7 @@ package struct CSettings: ~Copyable {
             guard !profile.utf8.contains(0) else {
                 throw HegelError("A Hegel profile name cannot contain a NUL byte.")
             }
-            unsafe try profile.withCString { profile in
+            try profile.withCString { profile in
                 try context.check(
                     unsafe hegel_settings_new_for_profile(context.handle, profile, &handle)
                 )
@@ -268,7 +268,7 @@ package struct CSettings: ~Copyable {
                     )
                 )
             case .path(let path):
-                unsafe try path.withCString { path in
+                try path.withCString { path in
                     try context.check(
                         unsafe hegel_settings_set_database(
                             context.handle,
@@ -278,7 +278,7 @@ package struct CSettings: ~Copyable {
                     )
                 }
             }
-            unsafe try databaseKey.withCString { databaseKey in
+            try databaseKey.withCString { databaseKey in
                 try context.check(
                     unsafe hegel_settings_set_database_key(
                         context.handle,

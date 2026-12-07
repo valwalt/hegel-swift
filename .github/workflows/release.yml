@@ -14,9 +14,9 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-26
+    runs-on: xcode-27
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.4.1.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - run: swift --version
@@ -28,10 +28,10 @@ jobs:
       swift_flags: -Xswiftc -warnings-as-errors
       enable_linux_checks: true
       enable_windows_checks: true
-      linux_swift_versions: '["6.3"]'
-      windows_swift_versions: '["6.3"]'
+      linux_swift_versions: '["6.4"]'
+      windows_swift_versions: '["6.4"]'
       enable_wasm_sdk_build: true
-      wasm_sdk_versions: '["6.3"]'
+      wasm_sdk_versions: '["6.4"]'
       wasm_sdk_build_command: swift test --disable-default-traits --disable-xctest
 
   release:

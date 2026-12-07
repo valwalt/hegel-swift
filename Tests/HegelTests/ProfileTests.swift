@@ -46,7 +46,7 @@ struct ProfileTests {
                 UInt32(HEGEL_HC_TOO_SLOW.rawValue),
             ) == HEGEL_OK
         )
-        let registered = unsafe name.withCString { name in
+        let registered = name.withCString { name in
             unsafe hegel_settings_register_profile(nil, name, handle)
         }
         try #require(registered == HEGEL_OK)

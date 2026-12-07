@@ -204,8 +204,8 @@ extension TestCase {
         let invariants = CStringArray(invariants)
         var stateMachine: OpaquePointer?
         var concurrency: Int64 = 0
-        try unsafe alwaysCheck.withUnsafeBufferPointer { alwaysCheck in
-            try unsafe groups.withUnsafeBufferPointer { groups in
+        try alwaysCheck.withUnsafeBufferPointer { alwaysCheck in
+            try groups.withUnsafeBufferPointer { groups in
                 try unsafe rules.withUnsafePointers { rulePointers, ruleCount in
                     try unsafe invariants.withUnsafePointers { invariantPointers, invariantCount in
                         try checkDraw(
@@ -318,11 +318,11 @@ private struct CStringArray {
     func withUnsafePointers<Result>(
         _ body: (UnsafePointer<UnsafePointer<CChar>?>?, Int) throws -> Result
     ) rethrows -> Result {
-        unsafe try storage.withUnsafeBufferPointer { storage in
+        try storage.withUnsafeBufferPointer { storage in
             let pointers: [UnsafePointer<CChar>?] = unsafe offsets.map { offset in
                 unsafe storage.baseAddress?.advanced(by: offset)
             }
-            return unsafe try pointers.withUnsafeBufferPointer { pointers in
+            return try pointers.withUnsafeBufferPointer { pointers in
                 try unsafe body(pointers.baseAddress, pointers.count)
             }
         }
