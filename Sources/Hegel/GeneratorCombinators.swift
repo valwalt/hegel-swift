@@ -1,3 +1,5 @@
+import CHegel
+
 // MARK: - Simple recipes
 
 extension Generators {
@@ -58,7 +60,16 @@ extension Generators {
         public var label: GeneratorLabel
 
         public func draw(in testCase: borrowing TestCase) throws -> Base.Value {
-            try testCase.filtered(base, by: predicate)
+            for _ in 0..<HEGEL_FILTER_ATTEMPTS {
+                let accepted = try testCase.attempt(label: filterAttemptLabel) {
+                    let value = try testCase.drawSilently(base)
+                    return try predicate(value) ? value : nil
+                }
+                if let accepted {
+                    return accepted
+                }
+            }
+            throw TestControl.invalid
         }
     }
 
@@ -73,6 +84,8 @@ extension Generators {
         }
     }
 }
+
+private let filterAttemptLabel = GeneratorLabel("hegel-swift.filter.attempt")
 
 extension Generator {
     /// Transforms generated values without changing their choices.

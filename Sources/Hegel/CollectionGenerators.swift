@@ -1,3 +1,5 @@
+import CHegel
+
 // MARK: - Collections
 
 extension Generators {
@@ -7,7 +9,12 @@ extension Generators {
         public var label: GeneratorLabel
 
         public func draw(in testCase: borrowing TestCase) throws -> [Element.Value] {
-            try testCase.array(of: element, size: size)
+            let collection = try CollectionHandle(in: testCase, size: size)
+            var elements: [Element.Value] = []
+            while try collection.hasMore(in: testCase) {
+                elements.append(try testCase.drawSilently(element))
+            }
+            return elements
         }
     }
 
@@ -17,7 +24,14 @@ extension Generators {
         public var label: GeneratorLabel
 
         public func draw(in testCase: borrowing TestCase) throws -> Set<Element.Value> {
-            try testCase.set(of: element, size: size)
+            let collection = try CollectionHandle(in: testCase, size: size)
+            var elements: Set<Element.Value> = []
+            while try collection.hasMore(in: testCase) {
+                if !elements.insert(try testCase.drawSilently(element)).inserted {
+                    try collection.reject(in: testCase)
+                }
+            }
+            return elements
         }
     }
 
@@ -29,7 +43,17 @@ extension Generators {
         public var label: GeneratorLabel
 
         public func draw(in testCase: borrowing TestCase) throws -> [Key.Value: Element.Value] {
-            try testCase.dictionary(keys: keys, values: values, size: size)
+            let collection = try CollectionHandle(in: testCase, size: size)
+            var dictionary: [Key.Value: Element.Value] = [:]
+            while try collection.hasMore(in: testCase) {
+                let key = try testCase.drawSilently(keys)
+                guard dictionary.index(forKey: key) == nil else {
+                    try collection.reject(in: testCase)
+                    continue
+                }
+                dictionary[key] = try testCase.drawSilently(values)
+            }
+            return dictionary
         }
     }
 }
@@ -56,5 +80,60 @@ extension Generators {
         public func draw(in testCase: borrowing TestCase) throws -> Value {
             pack((repeat try testCase.drawSilently(each elements)))
         }
+    }
+}
+
+// MARK: - CollectionHandle
+
+/// A libhegel collection, which decides when a variable-size draw stops.
+@safe
+struct CollectionHandle: ~Copyable {
+    private var rawValue: OpaquePointer
+
+    init(in testCase: borrowing TestCase, size: ValidatedSizeBounds) throws {
+        var collection: OpaquePointer?
+        try testCase.checkDraw(
+            unsafe hegel_new_collection(
+                testCase.context.handle,
+                testCase.handle,
+                UInt64(size.minimum),
+                size.cMaximum,
+                &collection,
+            )
+        )
+        guard let collection = unsafe collection else {
+            throw HegelError("Hegel returned an empty collection handle.")
+        }
+        unsafe rawValue = collection
+    }
+
+    deinit {
+        _ = unsafe hegel_collection_free(nil, rawValue)
+    }
+
+    /// Whether the collection draws another element.
+    func hasMore(in testCase: borrowing TestCase) throws -> Bool {
+        var more = false
+        try testCase.checkDraw(
+            unsafe hegel_collection_more(
+                testCase.context.handle,
+                testCase.handle,
+                rawValue,
+                &more,
+            )
+        )
+        return more
+    }
+
+    /// Rejects the element just drawn, such as a duplicate, without counting it.
+    func reject(in testCase: borrowing TestCase) throws {
+        try testCase.checkDraw(
+            unsafe hegel_collection_reject(
+                testCase.context.handle,
+                testCase.handle,
+                rawValue,
+                nil,
+            )
+        )
     }
 }

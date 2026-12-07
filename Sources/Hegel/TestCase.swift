@@ -249,79 +249,26 @@ public struct TestCase: ~Copyable {
         return unsafe String(output)
     }
 
-    func filtered<Value>(
-        _ generator: some Generator<Value>,
-        by predicate: (Value) throws -> Bool,
-    ) throws -> Value {
-        for _ in 0..<HEGEL_FILTER_ATTEMPTS {
-            try startSpan(label: filterAttemptLabel)
-            let value: Value
-            let accepted: Bool
-            do {
-                value = try drawSilently(generator)
-                accepted = try predicate(value)
-            } catch {
-                try abandonSpan(after: error)
-            }
-            // A rejected attempt is discarded so the shrinker can remove its choices.
-            try stopSpan(discard: !accepted)
-            if accepted {
-                return value
-            }
-        }
-        throw TestControl.invalid
+    /// Runs `body` in a span labelled `label`.
+    func withSpan<Result>(
+        label: GeneratorLabel,
+        _ body: () throws -> Result,
+    ) throws -> Result {
+        try withSpan(label: label, discarding: { _ in false }, body)
     }
 
-    func array<Element>(
-        of element: some Generator<Element>,
-        size: ValidatedSizeBounds,
-    ) throws -> [Element] {
-        unsafe try withCollection(size: size) { collection in
-            var elements: [Element] = []
-            while unsafe try collectionHasMore(collection) {
-                elements.append(try drawSilently(element))
-            }
-            return elements
-        }
-    }
-
-    func set<Element>(
-        of element: some Generator<Element>,
-        size: ValidatedSizeBounds,
-    ) throws -> Set<Element> {
-        unsafe try withCollection(size: size) { collection in
-            var values: Set<Element> = []
-            while unsafe try collectionHasMore(collection) {
-                guard values.insert(try drawSilently(element)).inserted else {
-                    unsafe try reject(collection)
-                    continue
-                }
-            }
-            return values
-        }
-    }
-
-    func dictionary<Key, Value>(
-        keys: some Generator<Key>,
-        values: some Generator<Value>,
-        size: ValidatedSizeBounds,
-    ) throws -> [Key: Value] {
-        unsafe try withCollection(size: size) { collection in
-            var dictionary: [Key: Value] = [:]
-            while unsafe try collectionHasMore(collection) {
-                let key = try drawSilently(keys)
-                guard dictionary.index(forKey: key) == nil else {
-                    unsafe try reject(collection)
-                    continue
-                }
-                dictionary[key] = try drawSilently(values)
-            }
-            return dictionary
-        }
+    /// Runs one attempt in a span labelled `label`. An attempt that returns
+    /// nil was rejected, so its span is discarded for the shrinker to remove.
+    func attempt<Result>(
+        label: GeneratorLabel,
+        _ body: () throws -> Result?,
+    ) throws -> Result? {
+        try withSpan(label: label, discarding: { $0 == nil }, body)
     }
 
     private func withSpan<Result>(
         label: GeneratorLabel,
+        discarding shouldDiscard: (Result) -> Bool,
         _ body: () throws -> Result,
     ) throws -> Result {
         try startSpan(label: label)
@@ -331,7 +278,7 @@ public struct TestCase: ~Copyable {
         } catch {
             try abandonSpan(after: error)
         }
-        try stopSpan(discard: false)
+        try stopSpan(discard: shouldDiscard(result))
         return result
     }
 
@@ -394,56 +341,7 @@ public struct TestCase: ~Copyable {
             throw error
         }
     }
-
-    private func withCollection<Result>(
-        size: ValidatedSizeBounds,
-        _ body: (OpaquePointer) throws -> Result,
-    ) throws -> Result {
-        var collection: OpaquePointer?
-        try checkDraw(
-            unsafe hegel_new_collection(
-                context.handle,
-                handle,
-                UInt64(size.minimum),
-                size.cMaximum,
-                &collection,
-            )
-        )
-        guard let collection = unsafe collection else {
-            throw HegelError("Hegel returned an empty collection handle.")
-        }
-        defer {
-            _ = unsafe hegel_collection_free(context.handle, collection)
-        }
-        return unsafe try body(collection)
-    }
-
-    private func collectionHasMore(_ collection: OpaquePointer) throws -> Bool {
-        var more = false
-        try checkDraw(
-            unsafe hegel_collection_more(
-                context.handle,
-                handle,
-                collection,
-                &more,
-            )
-        )
-        return more
-    }
-
-    private func reject(_ collection: OpaquePointer) throws {
-        try checkDraw(
-            unsafe hegel_collection_reject(
-                context.handle,
-                handle,
-                collection,
-                nil,
-            )
-        )
-    }
 }
-
-private let filterAttemptLabel = GeneratorLabel("hegel-swift.filter.attempt")
 
 private func integerBytes<Integer: FixedWidthInteger>(_ value: Integer) -> [UInt8] {
     precondition(Integer.bitWidth.isMultiple(of: 8))
