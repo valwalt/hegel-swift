@@ -206,14 +206,14 @@ public struct TestCase: ~Copyable {
         return Value(value)
     }
 
-    func bytes(size: ClosedRange<Int>) throws -> [UInt8] {
+    func bytes(size: ValidatedSizeBounds) throws -> [UInt8] {
         var output = unsafe hegel_generate_bytes_result_t(data: nil, len: 0)
         try checkDraw(
             unsafe hegel_generate_bytes(
                 context.handle,
                 handle,
-                UInt64(size.lowerBound),
-                UInt64(size.upperBound),
+                UInt64(size.minimum),
+                size.cTextMaximum,
                 &output,
             )
         )
@@ -245,7 +245,7 @@ public struct TestCase: ~Copyable {
         _ generator: some Generator<Value>,
         by predicate: (Value) throws -> Bool,
     ) throws -> Value {
-        for _ in 0..<3 {
+        for _ in 0..<HEGEL_FILTER_ATTEMPTS {
             try startSpan(label: filterAttemptLabel)
             let value: Value
             let accepted: Bool

@@ -188,7 +188,7 @@ extension Generator where Self == Generators.Bytes {
     }
 
     private static func bytes(size: ValidatedSizeBounds) -> Self {
-        .init(size: size.resolvedForDirectGeneration(), label: GeneratorLabel("hegel-swift.bytes"))
+        .init(size: size, label: GeneratorLabel("hegel-swift.bytes"))
     }
 }
 
@@ -204,8 +204,7 @@ extension Generator where Self == Generators.Strings {
     }
 
     private static func strings(size: ValidatedSizeBounds) -> Self {
-        let size = size.resolvedForDirectGeneration()
-        return .init(
+        .init(
             specification: Result { try StringGeneratorHandle.text(size: size) },
             label: GeneratorLabel("hegel-swift.strings"),
         )
@@ -216,7 +215,9 @@ extension Generator where Self == Generators.UnicodeScalars {
     /// Generates arbitrary Unicode scalar values.
     public static var unicodeScalars: Self {
         .init(
-            specification: Result { try StringGeneratorHandle.text(size: 1...1) },
+            specification: Result {
+                try StringGeneratorHandle.text(size: ValidatedSizeBounds(minimum: 1, maximum: 1))
+            },
             label: GeneratorLabel("hegel-swift.unicodeScalars"),
         )
     }

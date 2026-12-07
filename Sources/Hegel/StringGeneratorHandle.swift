@@ -17,14 +17,14 @@ final class StringGeneratorHandle {
         _ = unsafe hegel_string_generator_free(context.handle, handle)
     }
 
-    static func text(size: ClosedRange<Int>) throws(HegelError) -> StringGeneratorHandle {
+    static func text(size: ValidatedSizeBounds) throws(HegelError) -> StringGeneratorHandle {
         let context = try Context()
         var handle: OpaquePointer?
         try context.check(
             unsafe hegel_string_generator_text(
                 context.handle,
-                UInt64(size.lowerBound),
-                UInt64(size.upperBound),
+                UInt64(size.minimum),
+                size.cTextMaximum,
                 nil,
                 0,
                 UInt32.max,

@@ -40,6 +40,26 @@ struct CollectionGeneratorTests {
         }
     }
 
+    @Test(.hegel(searchSettings()))
+    func `byte and string generators default to the engine size budget`() throws {
+        try property { tc in
+            let bytes = try tc.draw(.bytes)
+            let string = try tc.draw(.strings)
+            let longBytes = try tc.draw(.bytes(size: 150...))
+            let longString = try tc.draw(.strings(size: 150...))
+            // Targeting pushes the sizes toward the edge of the budget.
+            let total =
+                bytes.count + string.unicodeScalars.count
+                + longBytes.count + longString.unicodeScalars.count
+            try tc.target(Double(total), label: "size")
+
+            #expect(bytes.count <= 100)
+            #expect(string.unicodeScalars.count <= 100)
+            #expect(longBytes.count <= 250)
+            #expect(longString.unicodeScalars.count <= 250)
+        }
+    }
+
     @Test(.hegel(generationSettings()))
     func `character generators produce one Unicode scalar`() throws {
         try property { tc in

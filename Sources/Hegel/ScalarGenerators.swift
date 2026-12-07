@@ -72,7 +72,7 @@ struct FloatingPointOptions<Value: BinaryFloatingPoint> {
 
 extension Generators {
     public struct Bytes: Generator {
-        var size: ClosedRange<Int>
+        var size: ValidatedSizeBounds
         public var label: GeneratorLabel
 
         public func draw(in testCase: borrowing TestCase) throws -> [UInt8] {

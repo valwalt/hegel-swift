@@ -93,25 +93,20 @@ struct ValidatedSizeBounds {
         )
     }
 
+    /// The maximum size of a collection, which is unbounded unless given.
     var cMaximum: UInt64 {
         maximum.map(UInt64.init) ?? UInt64.max
     }
 
-    /// Resolves APIs whose C entry point requires a concrete upper bound.
-    ///
-    /// This matches Rust's direct text and byte generation policy: sizes up to
-    /// 100 by default, or a further 100 elements when the minimum is larger.
-    func resolvedForDirectGeneration() -> ClosedRange<Int> {
-        if let maximum {
-            return minimum...maximum
-        }
-        guard minimum > 100 else {
-            return minimum...100
-        }
-        let (maximum, overflow) = minimum.addingReportingOverflow(100)
-        return minimum...(overflow ? Int.max : maximum)
+    /// The maximum size of text or bytes. Without one, libhegel applies its
+    /// default budget, which no `Int` maximum can be mistaken for.
+    var cTextMaximum: UInt64 {
+        maximum.map(UInt64.init) ?? defaultTextMaximum
     }
 }
+
+/// `HEGEL_MAX_SIZE_DEFAULT`, whose `UINT64_MAX - 1` definition Swift cannot import.
+private let defaultTextMaximum = UInt64.max - 1
 
 func inclusiveLowerBound<Bound: FixedWidthInteger>(
     _ endpoint: (value: Bound, isInclusive: Bool)?,
