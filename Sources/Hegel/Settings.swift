@@ -162,83 +162,32 @@ package struct CSettings: ~Copyable {
         }
 
         do {
-            if let testCases = settings.testCases {
-                try context.check(
-                    unsafe hegel_settings_set_test_cases(
-                        context.handle,
-                        handle,
-                        testCases,
-                    )
-                )
+            try context.set(settings.testCases, on: handle) {
+                unsafe hegel_settings_set_test_cases($0, $1, $2)
             }
-            if let verbosity = settings.verbosity {
-                try context.check(
-                    unsafe hegel_settings_set_verbosity(
-                        context.handle,
-                        handle,
-                        UInt32(verbosity.cValue.rawValue),
-                    )
-                )
+            try context.set(settings.verbosity.map { UInt32($0.cValue.rawValue) }, on: handle) {
+                unsafe hegel_settings_set_verbosity($0, $1, $2)
             }
-            if let seed = settings.seed {
-                let value: UInt64?
+            try context.set(settings.seed, on: handle) { context, handle, seed in
                 switch seed {
-                case .automatic: value = nil
-                case .fixed(let fixed): value = fixed
+                case .automatic: unsafe hegel_settings_set_seed(context, handle, 0, false)
+                case .fixed(let seed): unsafe hegel_settings_set_seed(context, handle, seed, true)
                 }
-                try context.check(
-                    unsafe hegel_settings_set_seed(
-                        context.handle,
-                        handle,
-                        value ?? 0,
-                        value != nil,
-                    )
-                )
             }
-            if let derandomize = settings.derandomize {
-                try context.check(
-                    unsafe hegel_settings_set_derandomize(
-                        context.handle,
-                        handle,
-                        derandomize,
-                    )
-                )
+            try context.set(settings.derandomize, on: handle) {
+                unsafe hegel_settings_set_derandomize($0, $1, $2)
             }
-            if let phases = settings.phases {
-                try context.check(
-                    unsafe hegel_settings_set_phases(
-                        context.handle,
-                        handle,
-                        phases.rawValue,
-                    )
-                )
+            try context.set(settings.phases?.rawValue, on: handle) {
+                unsafe hegel_settings_set_phases($0, $1, $2)
             }
-            if let suppressedHealthChecks = settings.suppressedHealthChecks {
-                try context.check(
-                    unsafe hegel_settings_set_suppress_health_check(
-                        context.handle,
-                        handle,
-                        suppressedHealthChecks.rawValue,
-                    )
-                )
+            try context.set(settings.suppressedHealthChecks?.rawValue, on: handle) {
+                unsafe hegel_settings_set_suppress_health_check($0, $1, $2)
             }
-            if let showStatistics = settings.showStatistics {
-                try context.check(
-                    unsafe hegel_settings_set_show_statistics(
-                        context.handle,
-                        handle,
-                        showStatistics,
-                    )
-                )
+            try context.set(settings.showStatistics, on: handle) {
+                unsafe hegel_settings_set_show_statistics($0, $1, $2)
             }
-            if let printReproduction = settings.printReproduction {
-                try context.check(
-                    unsafe hegel_settings_set_print_blob(
-                        context.handle,
-                        handle,
-                        printReproduction,
-                    )
-                )
+            try context.set(settings.printReproduction, on: handle) {
+                unsafe hegel_settings_set_print_blob($0, $1, $2)
             }
             // One thrown invocation should produce one Swift Testing issue.
             try context.check(
@@ -291,6 +240,20 @@ package struct CSettings: ~Copyable {
 
     deinit {
         _ = unsafe hegel_settings_free(context.handle, handle)
+    }
+}
+
+extension Context {
+    /// Applies one override to a settings handle, inheriting the profile's
+    /// value when the override is nil.
+    @safe
+    fileprivate func set<Value>(
+        _ value: Value?,
+        on settings: OpaquePointer,
+        _ setter: (OpaquePointer?, OpaquePointer, Value) -> hegel_result_t,
+    ) throws {
+        guard let value else { return }
+        try check(unsafe setter(handle, settings, value))
     }
 }
 
