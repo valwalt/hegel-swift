@@ -24,7 +24,7 @@ struct Run: ~Copyable {
             unsafe hegel_run_start(
                 context.handle,
                 settings.handle,
-                nil,
+                hegel_output_stderr_callback(),
                 nil,
                 &handle,
             )
@@ -78,7 +78,7 @@ struct Run: ~Copyable {
         case HEGEL_RUN_STATUS_FAILED:
             return .failed(try unsafe failure(in: result))
         case HEGEL_RUN_STATUS_ERROR:
-            var error: UnsafePointer<CChar>?
+            var error: UnsafePointer<hegel_string_t>?
             try context.check(
                 unsafe hegel_run_result_error(context.handle, result, &error)
             )
@@ -87,7 +87,7 @@ struct Run: ~Copyable {
                     "Hegel ended the run without an error message."
                 )
             }
-            return .error(unsafe String(cString: error))
+            return .error(unsafe String(error.pointee))
         default:
             throw HegelError("Hegel returned an unknown run status.")
         }
@@ -122,8 +122,8 @@ struct Run: ~Copyable {
             _ = unsafe hegel_failure_free(context.handle, failure)
         }
 
-        var origin: UnsafePointer<CChar>?
-        var reproduction: UnsafePointer<CChar>?
+        var origin = unsafe hegel_string_t(data: nil, len: 0)
+        var reproduction: UnsafePointer<hegel_string_t>?
         try context.check(
             unsafe hegel_failure_origin(
                 context.handle,
@@ -138,15 +138,12 @@ struct Run: ~Copyable {
                 &reproduction,
             )
         )
-        guard
-            let origin = unsafe origin,
-            let reproduction = unsafe reproduction
-        else {
-            throw HegelError("Hegel returned an incomplete failure snapshot.")
+        guard let reproduction = unsafe reproduction else {
+            throw HegelError("Hegel returned a failure without a reproduction.")
         }
         return FailureSnapshot(
-            origin: unsafe String(cString: origin),
-            reproduction: unsafe String(cString: reproduction),
+            origin: unsafe String(origin),
+            reproduction: unsafe String(reproduction.pointee),
         )
     }
 }
@@ -409,10 +406,10 @@ private struct PropertyAttempt {
                 case .overrun:
                     status = .overrun
                 }
-            } else if error != nil {
-                status = .interesting(issueContext.issueOrigin ?? origin)
+            } else if error != nil || issueContext.hasRecordedIssue {
+                status = .interesting(failure(of: testCase, after: error))
             } else {
-                status = issueContext.issueOrigin.map(TestStatus.interesting) ?? .valid
+                status = .valid
             }
             try testCase.complete(status)
 
@@ -428,7 +425,7 @@ private struct PropertyAttempt {
                 }
             }
             if let error {
-                try testCase.complete(.interesting(issueContext.issueOrigin ?? origin))
+                try testCase.complete(.interesting(failure(of: testCase, after: error)))
                 guard !issueContext.hasRecordedIssue else {
                     return
                 }
@@ -441,7 +438,7 @@ private struct PropertyAttempt {
                 return
             }
             if issueContext.hasRecordedIssue {
-                try testCase.complete(.interesting(issueContext.issueOrigin ?? origin))
+                try testCase.complete(.interesting(failure(of: testCase, after: nil)))
                 return
             }
             try testCase.complete(.valid)
@@ -450,6 +447,39 @@ private struct PropertyAttempt {
             }
         }
     }
+
+    /// Describes a failing attempt, rendering only what libhegel will use.
+    private func failure(
+        of testCase: borrowing TestCase,
+        after error: (any Error)?,
+    ) -> TestFailure {
+        // The first recorded issue identifies the bug, as it does for Swift Testing.
+        let origin: String
+        let message: String
+        if let issue = issueContext.recordedIssue {
+            origin = issue.origin
+            message = issue.description
+        } else if let error {
+            origin = self.origin
+            message = "Caught error: \(String(reflecting: error))"
+        } else {
+            preconditionFailure("A failing attempt records an issue or throws an error.")
+        }
+        return TestFailure(
+            origin: origin,
+            summary: testCase.wantsOutput ? summaryLine("\(origin): \(message)") : nil,
+            detail: testCase.wantsDetail ? message : nil,
+        )
+    }
+}
+
+/// Cuts a message to its first line, as libhegel requires of a failure summary.
+private func summaryLine(_ message: String) -> String {
+    let lines = message.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    guard lines.count > 1 else {
+        return message
+    }
+    return "\(lines[0]) …"
 }
 
 func makeReplay(
@@ -458,13 +488,13 @@ func makeReplay(
 ) throws -> TestCase {
     let context = try Context()
     var handle: OpaquePointer?
-    try reproduction.withCString { reproduction in
+    try reproduction.withHegelString { reproduction in
         try context.check(
             unsafe hegel_test_case_from_blob(
                 context.handle,
                 settings.handle,
                 reproduction,
-                nil,
+                hegel_output_stderr_callback(),
                 nil,
                 &handle,
             )

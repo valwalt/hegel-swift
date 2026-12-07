@@ -19,7 +19,7 @@ private var minimalIntegerComment: [Comment] {
 @Suite
 struct PropertyTests {
     @Test
-    func `issue context preserves its first assertion origin`() {
+    func `issue context preserves its first assertion`() {
         let context = _HegelIssueContext(fallbackOrigin: "property.swift:1")
 
         #expect(
@@ -29,7 +29,8 @@ struct PropertyTests {
                     filePath: "/tmp/First.swift",
                     line: 12,
                     column: 34,
-                )
+                ),
+                description: "first",
             )
         )
         #expect(
@@ -39,18 +40,20 @@ struct PropertyTests {
                     filePath: "/tmp/Second.swift",
                     line: 56,
                     column: 78,
-                )
+                ),
+                description: "second",
             )
         )
-        #expect(context.issueOrigin == "Module/First.swift:12:34")
+        #expect(context.recordedIssue?.origin == "Module/First.swift:12:34")
+        #expect(context.recordedIssue?.description == "first")
     }
 
     @Test
     func `issue context falls back to the property origin`() {
         let context = _HegelIssueContext(fallbackOrigin: "property.swift:1")
 
-        #expect(context.record(nil))
-        #expect(context.issueOrigin == "property.swift:1")
+        #expect(context.record(nil, description: "issue"))
+        #expect(context.recordedIssue?.origin == "property.swift:1")
     }
 
     @Test

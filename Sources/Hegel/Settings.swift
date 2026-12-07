@@ -147,10 +147,7 @@ package struct CSettings: ~Copyable {
         let context = try Context()
         var handle: OpaquePointer?
         if let profile = settings.profile {
-            guard !profile.utf8.contains(0) else {
-                throw HegelError("A Hegel profile name cannot contain a NUL byte.")
-            }
-            try profile.withCString { profile in
+            try profile.withHegelString { profile in
                 try context.check(
                     unsafe hegel_settings_new_for_profile(context.handle, profile, &handle)
                 )
@@ -252,33 +249,21 @@ package struct CSettings: ~Copyable {
                 )
             )
 
-            switch settings.database {
-            case nil:
-                break
-            case .default:
-                try context.check(
-                    unsafe hegel_settings_set_database(context.handle, handle, nil)
-                )
-            case .disabled:
-                try context.check(
-                    unsafe hegel_settings_set_database(
-                        context.handle,
-                        handle,
-                        "",
-                    )
-                )
-            case .path(let path):
-                try path.withCString { path in
+            if let database = settings.database {
+                // A NULL database selects the engine default and an empty one disables it.
+                let path: String?
+                switch database {
+                case .default: path = nil
+                case .disabled: path = ""
+                case .path(let directory): path = directory
+                }
+                try path.withHegelStringPointer { path in
                     try context.check(
-                        unsafe hegel_settings_set_database(
-                            context.handle,
-                            handle,
-                            path,
-                        )
+                        unsafe hegel_settings_set_database(context.handle, handle, path)
                     )
                 }
             }
-            try databaseKey.withCString { databaseKey in
+            try databaseKey.withHegelStringPointer { databaseKey in
                 try context.check(
                     unsafe hegel_settings_set_database_key(
                         context.handle,

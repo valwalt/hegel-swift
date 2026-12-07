@@ -199,60 +199,87 @@ extension TestCase {
         invariants: [StaticString],
         alwaysCheck: [Bool],
     ) throws -> OpaquePointer {
-        let groups = Array(repeating: Int64(0), count: rules.count)
-        let rules = CStringArray(rules)
-        let invariants = CStringArray(invariants)
         var stateMachine: OpaquePointer?
-        var concurrency: Int64 = 0
-        try alwaysCheck.withUnsafeBufferPointer { alwaysCheck in
-            try groups.withUnsafeBufferPointer { groups in
-                try unsafe rules.withUnsafePointers { rulePointers, ruleCount in
-                    try unsafe invariants.withUnsafePointers { invariantPointers, invariantCount in
-                        try checkDraw(
-                            unsafe hegel_new_state_machine(
-                                context.handle,
-                                handle,
-                                rulePointers,
-                                groups.baseAddress,
-                                ruleCount,
-                                invariantPointers,
-                                alwaysCheck.baseAddress,
-                                invariantCount,
-                                1,
-                                1,
-                                50,  // Preserve the previous engine default for sequential steps.
-                                &stateMachine,
-                                &concurrency,
-                            )
-                        )
-                    }
-                }
-            }
-        }
-        guard concurrency == 1 else {
-            throw HegelError("Hegel selected unexpected state-machine concurrency.")
-        }
+        try checkDraw(
+            unsafe hegel_new_state_machine(
+                context.handle,
+                handle,
+                1,
+                1,
+                50,  // Preserve the previous engine default for sequential steps.
+                &stateMachine,
+            )
+        )
         guard let stateMachine = unsafe stateMachine else {
             throw HegelError("Hegel returned an empty state-machine handle.")
+        }
+        do {
+            // A sequential machine has a single concurrency group.
+            var group: Int64 = 0
+            for rule in rules {
+                try String(describing: rule).withHegelString { rule in
+                    try checkDraw(
+                        unsafe hegel_state_machine_add_rule(
+                            context.handle,
+                            handle,
+                            stateMachine,
+                            rule,
+                            1,
+                            &group,
+                            1,
+                        )
+                    )
+                }
+            }
+            for (invariant, alwaysCheck) in zip(invariants, alwaysCheck) {
+                try String(describing: invariant).withHegelString { invariant in
+                    try checkDraw(
+                        unsafe hegel_state_machine_add_invariant(
+                            context.handle,
+                            handle,
+                            stateMachine,
+                            invariant,
+                            alwaysCheck,
+                        )
+                    )
+                }
+            }
+            var concurrency: Int64 = 0
+            try checkDraw(
+                unsafe hegel_state_machine_start(
+                    context.handle,
+                    handle,
+                    stateMachine,
+                    &concurrency,
+                )
+            )
+            guard concurrency == 1 else {
+                throw HegelError("Hegel selected unexpected state-machine concurrency.")
+            }
+        } catch {
+            _ = unsafe hegel_state_machine_free(context.handle, stateMachine)
+            throw error
         }
         return unsafe stateMachine
     }
 
     private func startNextGroup(in stateMachine: OpaquePointer) throws -> Bool {
-        var group = Int64.min
+        var group = stateMachineDone
+        var concurrency: Int64 = 0
         try checkDraw(
             unsafe hegel_state_machine_next_group(
                 context.handle,
                 handle,
                 stateMachine,
                 &group,
+                &concurrency,
             )
         )
-        return group != Int64.min
+        return group != stateMachineDone
     }
 
     private func nextRule(in stateMachine: OpaquePointer, count: Int) throws -> Int? {
-        var index = Int64.min
+        var index = stateMachineDone
         try checkDraw(
             unsafe hegel_state_machine_next_rule(
                 context.handle,
@@ -262,7 +289,7 @@ extension TestCase {
                 &index,
             )
         )
-        guard index != Int64.min else {
+        guard index != stateMachineDone else {
             return nil
         }
         guard index >= 0, index < count else {
@@ -300,31 +327,5 @@ extension TestCase {
     }
 }
 
-private struct CStringArray {
-    var storage: [CChar]
-    var offsets: [Int]
-
-    init(_ strings: [StaticString]) {
-        var storage: [CChar] = []
-        var offsets: [Int] = []
-        for string in strings {
-            offsets.append(storage.count)
-            storage.append(contentsOf: String(describing: string).utf8CString)
-        }
-        self.storage = storage
-        self.offsets = offsets
-    }
-
-    func withUnsafePointers<Result>(
-        _ body: (UnsafePointer<UnsafePointer<CChar>?>?, Int) throws -> Result
-    ) rethrows -> Result {
-        try storage.withUnsafeBufferPointer { storage in
-            let pointers: [UnsafePointer<CChar>?] = unsafe offsets.map { offset in
-                unsafe storage.baseAddress?.advanced(by: offset)
-            }
-            return try pointers.withUnsafeBufferPointer { pointers in
-                try unsafe body(pointers.baseAddress, pointers.count)
-            }
-        }
-    }
-}
+/// `HEGEL_STATE_MACHINE_DONE`, whose `INT64_MIN` definition Swift cannot import.
+private let stateMachineDone = Int64.min

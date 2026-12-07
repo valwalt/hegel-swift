@@ -16,11 +16,11 @@ struct Context: ~Copyable {
     }
 
     func error(for result: hegel_result_t) -> HegelError {
-        let message = unsafe hegel_context_last_error(handle).map(String.init(cString:))
-        return HegelError(
-            message.map { "Hegel error \(result.rawValue): \($0)" }
-                ?? "Hegel error \(result.rawValue)."
-        )
+        let message = unsafe String(hegel_context_last_error(handle))
+        guard !message.isEmpty else {
+            return HegelError("Hegel error \(result.rawValue).")
+        }
+        return HegelError("Hegel error \(result.rawValue): \(message)")
     }
 
     func check(_ result: hegel_result_t) throws(HegelError) {

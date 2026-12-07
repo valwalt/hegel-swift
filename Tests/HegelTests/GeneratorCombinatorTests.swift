@@ -293,11 +293,15 @@ struct GeneratorLabelTests {
     @Test(.hegel(generationSettings()))
     func `labels forward names and combinations to the engine`() throws {
         try property { tc in
+            // Names may contain NUL, which the engine reads by length.
             let name = try tc.draw(.strings)
-            try tc.assume(!name.utf8.contains(0))
             var expected: UInt64 = 0
-            let result = name.withCString { name in
-                unsafe hegel_label_from_name(nil, name, &expected)
+            let result = name.withCString { data in
+                unsafe hegel_label_from_name(
+                    nil,
+                    hegel_string_t(data: data, len: name.utf8.count),
+                    &expected,
+                )
             }
             try #require(result == HEGEL_OK)
             #expect(GeneratorLabel(name).rawValue == expected)

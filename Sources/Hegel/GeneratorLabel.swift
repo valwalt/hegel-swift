@@ -14,9 +14,8 @@ public struct GeneratorLabel: Hashable, Sendable {
     ///
     /// Prefix the name with your library's name to keep it clear of Hegel's own labels.
     public init(_ name: String) {
-        precondition(!name.utf8.contains(0), "A generator label name cannot contain a NUL byte.")
         var label: UInt64 = 0
-        let result = name.withCString { name in
+        let result = name.withHegelString { name in
             unsafe hegel_label_from_name(nil, name, &label)
         }
         precondition(result == HEGEL_OK)

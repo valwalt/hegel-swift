@@ -39,8 +39,8 @@ var package = Package(
         .binaryTarget(
             name: "CHegel",
             url:
-                "https://github.com/Semantical/hegel-swift/releases/download/artifacts-0.41.0/CHegel-0.41.0.artifactbundle.zip",
-            checksum: "de2ba0a4b8205475efa5815e27439e83204b106b28815a9d7707fd06d8c256b3",
+                "https://github.com/valwalt/hegel-swift/releases/download/artifacts-0.53.3/CHegel-0.53.3.artifactbundle.zip",
+            checksum: "43f0a54c971fff90bfa4132e2c3300825b7aeae6fccf570eb4e9206a01ae943a",
         ),
         .target(
             name: "Hegel",

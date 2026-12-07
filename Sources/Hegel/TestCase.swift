@@ -9,7 +9,16 @@ enum TestStatus {
     case valid
     case invalid
     case overrun
-    case interesting(String)
+    case interesting(TestFailure)
+}
+
+struct TestFailure {
+    /// Identifies the bug: libhegel shrinks failures with equal origins together.
+    var origin: String
+    /// The failure in one line. Required when the test case wants output.
+    var summary: String?
+    /// The complete diagnostic. Required when the test case wants detail.
+    var detail: String?
 }
 
 /// One linear test case supplied by Hegel.
@@ -20,10 +29,25 @@ enum TestStatus {
 public struct TestCase: ~Copyable {
     var context: Context
     var handle: OpaquePointer
+    /// Whether libhegel uses what this test case prints and its failure summary.
+    var wantsOutput: Bool
+    /// Whether libhegel uses this test case's complete failure diagnostic.
+    var wantsDetail: Bool
 
     init(handle: OpaquePointer) throws(HegelError) {
-        self.context = try Context()
+        let context = try Context()
+        var wantsOutput = false
+        var wantsDetail = false
+        try context.check(
+            unsafe hegel_test_case_wants_output(context.handle, handle, &wantsOutput)
+        )
+        try context.check(
+            unsafe hegel_test_case_wants_detail(context.handle, handle, &wantsDetail)
+        )
+        self.context = consume context
         unsafe self.handle = handle
+        self.wantsOutput = wantsOutput
+        self.wantsDetail = wantsDetail
     }
 
     deinit {
@@ -55,7 +79,7 @@ public struct TestCase: ~Copyable {
         label: StaticString,
     ) throws(HegelError) {
         let label = String(describing: label)
-        let result = label.withCString { label in
+        let result = label.withHegelString { label in
             unsafe hegel_target(
                 context.handle,
                 handle,
@@ -69,7 +93,7 @@ public struct TestCase: ~Copyable {
     /// Records an observation counted once per generated test case for this label.
     /// Enable `Settings.showStatistics` to print the report.
     public func event(_ label: String) throws(HegelError) {
-        let result = label.withCString { label in
+        let result = label.withHegelString { label in
             unsafe hegel_event(context.handle, handle, label)
         }
         try context.check(result)
@@ -78,44 +102,38 @@ public struct TestCase: ~Copyable {
     /// Records a finite numeric observation. A label may be observed repeatedly.
     /// Enable `Settings.showStatistics` to print the distribution summary.
     public func event(_ value: Double, label: String) throws(HegelError) {
-        let result = label.withCString { label in
+        let result = label.withHegelString { label in
             unsafe hegel_event_value(context.handle, handle, value, label)
         }
         try context.check(result)
     }
 
     consuming func complete(_ status: TestStatus) throws {
-        let result: hegel_result_t
+        let code: hegel_status_t
+        let failure: TestFailure?
         switch status {
         case .valid:
-            result = unsafe hegel_mark_complete(
-                context.handle,
-                handle,
-                UInt32(HEGEL_STATUS_VALID.rawValue),
-                nil,
-            )
+            (code, failure) = (HEGEL_STATUS_VALID, nil)
         case .invalid:
-            result = unsafe hegel_mark_complete(
-                context.handle,
-                handle,
-                UInt32(HEGEL_STATUS_INVALID.rawValue),
-                nil,
-            )
+            (code, failure) = (HEGEL_STATUS_INVALID, nil)
         case .overrun:
-            result = unsafe hegel_mark_complete(
-                context.handle,
-                handle,
-                UInt32(HEGEL_STATUS_OVERRUN.rawValue),
-                nil,
-            )
-        case .interesting(let origin):
-            result = origin.withCString { origin in
-                unsafe hegel_mark_complete(
-                    context.handle,
-                    handle,
-                    UInt32(HEGEL_STATUS_INTERESTING.rawValue),
-                    origin,
-                )
+            (code, failure) = (HEGEL_STATUS_OVERRUN, nil)
+        case .interesting(let interesting):
+            (code, failure) = (HEGEL_STATUS_INTERESTING, interesting)
+        }
+        // Parenthesized optionals lend NULL for what a passing test case omits.
+        let result = (failure?.origin).withHegelStringPointer { origin in
+            (failure?.summary).withHegelStringPointer { summary in
+                (failure?.detail).withHegelStringPointer { detail in
+                    unsafe hegel_mark_complete(
+                        context.handle,
+                        handle,
+                        UInt32(code.rawValue),
+                        origin,
+                        summary,
+                        detail,
+                    )
+                }
             }
         }
         try context.check(result)
@@ -208,7 +226,7 @@ public struct TestCase: ~Copyable {
     }
 
     func string(using generator: StringGeneratorHandle) throws -> String {
-        var output = unsafe hegel_generate_string_result_t(data: nil, len: 0)
+        var output = unsafe hegel_owned_string_t(data: nil, len: 0)
         try checkDraw(
             unsafe hegel_generate_string(
                 context.handle,
@@ -218,13 +236,9 @@ public struct TestCase: ~Copyable {
             )
         )
         defer {
-            _ = unsafe hegel_generate_string_result_free(context.handle, &output)
+            _ = unsafe hegel_owned_string_free(context.handle, &output)
         }
-        let bytes = unsafe UnsafeRawBufferPointer(
-            start: output.data,
-            count: output.len,
-        ).bindMemory(to: UInt8.self)
-        return unsafe String(decoding: bytes, as: UTF8.self)
+        return unsafe String(output)
     }
 
     func filtered<Value>(

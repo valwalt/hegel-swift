@@ -30,7 +30,15 @@ struct ProfileTests {
         // side under test. Registration leaves every other test's default intact.
         let name = "swift-settings-overlay-test"
         var profile: OpaquePointer?
-        try #require(unsafe hegel_settings_new_for_profile(nil, "base", &profile) == HEGEL_OK)
+        let base = "base"
+        let created = base.withCString { data in
+            unsafe hegel_settings_new_for_profile(
+                nil,
+                hegel_string_t(data: data, len: base.utf8.count),
+                &profile,
+            )
+        }
+        try #require(created == HEGEL_OK)
         let handle = unsafe try #require(profile)
         defer { _ = unsafe hegel_settings_free(nil, handle) }
         try #require(unsafe hegel_settings_set_test_cases(nil, handle, 17) == HEGEL_OK)
@@ -46,8 +54,12 @@ struct ProfileTests {
                 UInt32(HEGEL_HC_TOO_SLOW.rawValue),
             ) == HEGEL_OK
         )
-        let registered = name.withCString { name in
-            unsafe hegel_settings_register_profile(nil, name, handle)
+        let registered = name.withCString { data in
+            unsafe hegel_settings_register_profile(
+                nil,
+                hegel_string_t(data: data, len: name.utf8.count),
+                handle,
+            )
         }
         try #require(registered == HEGEL_OK)
 

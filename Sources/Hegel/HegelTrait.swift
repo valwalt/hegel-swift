@@ -49,7 +49,10 @@ public struct HegelTrait: TestTrait, SuiteTrait, TestScoping {
                 guard context.owner === errorReporter else {
                     return issue
                 }
-                let isFirst = context.record(issue.sourceLocation)
+                let isFirst = context.record(
+                    issue.sourceLocation,
+                    description: String(describing: issue),
+                )
                 switch context.phase {
                 case .exploring:
                     return nil

@@ -8,10 +8,15 @@ package final class _HegelIssueContext: Sendable {
         case replaying(reproduction: String)
     }
 
+    package struct RecordedIssue: Sendable {
+        package var origin: String
+        package var description: String
+    }
+
     let phase: Phase
     let owner: _HegelErrorReporter?
     private let fallbackOrigin: String
-    private let recordedIssueOrigin = Mutex<String?>(nil)
+    private let firstIssue = Mutex<RecordedIssue?>(nil)
     private let stateMachineRules = Mutex<[String]?>(nil)
 
     init(
@@ -33,23 +38,23 @@ package final class _HegelIssueContext: Sendable {
     }
 
     /// Records an issue and returns whether it was the first for this attempt.
-    package func record(_ sourceLocation: SourceLocation?) -> Bool {
+    package func record(_ sourceLocation: SourceLocation?, description: String) -> Bool {
         let origin = sourceLocation.map {
             "\($0.fileID):\($0.line):\($0.column)"
         } ?? fallbackOrigin
-        return recordedIssueOrigin.withLock { recordedIssueOrigin in
-            guard recordedIssueOrigin == nil else { return false }
-            recordedIssueOrigin = origin
+        return firstIssue.withLock { firstIssue in
+            guard firstIssue == nil else { return false }
+            firstIssue = RecordedIssue(origin: origin, description: description)
             return true
         }
     }
 
-    package var issueOrigin: String? {
-        recordedIssueOrigin.withLock { $0 }
+    package var recordedIssue: RecordedIssue? {
+        firstIssue.withLock { $0 }
     }
 
     var hasRecordedIssue: Bool {
-        issueOrigin != nil
+        recordedIssue != nil
     }
 
     func beginStateMachine() {

@@ -32,10 +32,8 @@ final class StringGeneratorHandle {
                 0,
                 nil,
                 0,
-                nil,
-                0,
-                nil,
-                0,
+                unsafe hegel_string_t(data: nil, len: 0),
+                unsafe hegel_string_t(data: nil, len: 0),
                 &handle,
             )
         )
