@@ -92,7 +92,7 @@ Composed generators combine their components' labels. Custom `Gen` closures use 
 
 Use `AnyGenerator<Value>` or `.eraseToAnyGenerator()` when storage or a dynamic branch needs a single concrete type. Erasure forwards the source label, draws, and printing. `oneOf` accepts different conforming types directly; `recursive` passes an `AnyGenerator<Value>` to its branch closure so the recursive type stays finite.
 
-For stateful tests, `@StateMachine` collects methods marked with `@Rule` and `@Invariant`. Hegel generates and shrinks sequences of rules. Invariants run at the start and end of each sequence and at points selected by Hegel. See the [state-machine tests](Tests/HegelTests/StateMachineTests.swift) for examples.
+For stateful tests, `@StateMachine` collects methods marked with `@Rule` and `@Invariant`. Hegel generates and shrinks sequences of rules. Invariants run at the start and end of each sequence and at points selected by Hegel. A failure reports the sequence step by step, as `Step 1: push {`, with the values each rule drew indented beneath its step. See the [state-machine tests](Tests/HegelTests/StateMachineTests.swift) for examples.
 
 ## Failures and configuration
 

@@ -352,20 +352,20 @@ public struct TestCase: ~Copyable {
         return result
     }
 
-    private func startSpan(label: GeneratorLabel) throws {
+    func startSpan(label: GeneratorLabel) throws {
         try checkDraw(
             unsafe hegel_start_span(context.handle, handle, label.rawValue)
         )
     }
 
-    private func stopSpan(discard: Bool) throws {
+    func stopSpan(discard: Bool) throws {
         try checkDraw(
             unsafe hegel_stop_span(context.handle, handle, discard)
         )
     }
 
     /// Closes the innermost span while `error` unwinds through it, then rethrows.
-    private func abandonSpan(after error: any Error) throws -> Never {
+    func abandonSpan(after error: any Error) throws -> Never {
         // Retrying a recursion discards every span opened since the recursion began.
         if !(error is RecursionControl) {
             _ = unsafe hegel_stop_span(context.handle, handle, false)

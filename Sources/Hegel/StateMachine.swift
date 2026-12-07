@@ -101,14 +101,15 @@ extension StateMachine where Self: ~Copyable {
 
 extension TestCase {
     /// Runs a fresh state machine until Hegel exhausts its chosen rule sequence.
+    ///
+    /// A failing test case reports each step under a heading, with the values
+    /// its rule drew indented beneath it.
     public func run<Machine: StateMachine & ~Copyable>(
         _ machine: consuming Machine
     ) async throws {
         let rules = Machine.rules
         let invariants = Machine.invariants
         precondition(!rules.isEmpty, "A state machine requires at least one rule.")
-        let issueContext = _HegelScope.current.issueContext
-        issueContext?.beginStateMachine()
 
         let stateMachine = unsafe try stateMachine(
             rules: rules.map(\.name),
@@ -118,57 +119,130 @@ extension TestCase {
         defer {
             _ = unsafe hegel_state_machine_free(context.handle, stateMachine)
         }
-        guard try await check(invariants, against: machine) else {
-            return
+        if !invariants.isEmpty {
+            note("Checking invariants on the initial state.")
+        }
+        for invariant in invariants {
+            guard try await check(invariant, against: machine) else {
+                return
+            }
         }
 
-        while unsafe try startNextGroup(in: stateMachine) {
-            while let index = unsafe try nextRule(in: stateMachine, count: rules.count) {
-                issueContext?.recordStateMachineRule(rules[index].name)
-                do {
-                    try await rules[index].apply(&machine, self)
-                } catch TestControl.invalid {
-                    guard !hasRecordedIssue else {
-                        return
-                    }
-                    unsafe try rejectRule(in: stateMachine)
-                    continue
-                }
-                guard !hasRecordedIssue else {
+        var steps = 0
+        rounds: while true {
+            // A round's choices form a span, which the shrinker may remove
+            // once a rule in it rejected its draws.
+            try startSpan(label: roundLabel)
+            let round: Round
+            do {
+                round = unsafe try await runRound(
+                    of: rules,
+                    on: &machine,
+                    in: stateMachine,
+                    steps: &steps,
+                )
+            } catch {
+                try abandonSpan(after: error)
+            }
+            switch round {
+            case .ran(let rejected):
+                try stopSpan(discard: rejected)
+            case .failed:
+                try stopSpan(discard: false)
+                return
+            case .exhausted:
+                try stopSpan(discard: false)
+                break rounds
+            }
+            for (index, invariant) in invariants.enumerated()
+            where unsafe try shouldCheckInvariant(index, in: stateMachine) {
+                guard try await check(invariant, against: machine) else {
                     return
                 }
-            }
-            guard
-                unsafe try await checkSampled(
-                    invariants,
-                    against: machine,
-                    in: stateMachine,
-                )
-            else {
-                return
             }
             #if os(WASI)
             await Task.yield()
             #endif
         }
-        _ = try await check(invariants, against: machine)
+        if !invariants.isEmpty {
+            note("Checking invariants on the final state.")
+        }
+        for invariant in invariants {
+            guard try await check(invariant, against: machine) else {
+                return
+            }
+        }
     }
 
-    private func checkSampled<Machine: ~Copyable>(
-        _ invariants: [Invariant<Machine>],
-        against machine: borrowing Machine,
+    private enum Round {
+        case ran(rejected: Bool)
+        case failed
+        case exhausted
+    }
+
+    /// Applies the rules Hegel selects until its next join point.
+    private func runRound<Machine: ~Copyable>(
+        of rules: [Rule<Machine>],
+        on machine: inout Machine,
         in stateMachine: OpaquePointer,
-    ) async throws -> Bool {
-        for (index, invariant) in invariants.enumerated()
-        where unsafe try shouldCheckInvariant(index, in: stateMachine) {
+        steps: inout Int,
+    ) async throws -> Round {
+        guard unsafe try startNextGroup(in: stateMachine) else {
+            return .exhausted
+        }
+        var rejected = false
+        while let index = unsafe try nextRule(in: stateMachine, count: rules.count) {
+            let rule = rules[index]
+            steps += 1
+            note("Step \(steps): \(rule.name) {")
+            let failed: Bool
             do {
-                try await invariant.check(machine, self)
-            } catch TestControl.invalid where hasRecordedIssue {
-                return false
+                try await inBlock { try await rule.apply(&machine, $0) }
+                failed = hasRecordedIssue
+            } catch TestControl.invalid where !hasRecordedIssue {
+                unsafe try rejectRule(in: stateMachine)
+                try block().note("Rule stopped early due to violated assumption.")
+                note("}")
+                rejected = true
+                continue
+            } catch TestControl.invalid {
+                // An assumption failing after an issue leaves the issue to report.
+                failed = true
+            } catch {
+                note("}")
+                if !(error is TestControl) {
+                    note("Rule \(rule.name) failed:")
+                }
+                throw error
             }
-            guard !hasRecordedIssue else {
-                return false
+            note("}")
+            if failed {
+                note("Rule \(rule.name) failed:")
+                return .failed
             }
+        }
+        return .ran(rejected: rejected)
+    }
+
+    /// Checks an invariant, returning false when it recorded an issue.
+    private func check<Machine: ~Copyable>(
+        _ invariant: Invariant<Machine>,
+        against machine: borrowing Machine,
+    ) async throws -> Bool {
+        do {
+            try await inBlock { try await invariant.check(machine, $0) }
+        } catch TestControl.invalid where hasRecordedIssue {
+            note("Invariant \(invariant.name) failed:")
+            return false
+        } catch {
+            if !(error is TestControl) {
+                note("Invariant \(invariant.name) failed:")
+            }
+            throw error
+        }
+        guard !hasRecordedIssue else {
+            note("Invariant \(invariant.name) failed:")
+            return false
         }
         return true
     }
@@ -177,21 +251,33 @@ extension TestCase {
         _HegelScope.current.issueContext?.hasRecordedIssue == true
     }
 
-    private func check<Machine: ~Copyable>(
-        _ invariants: [Invariant<Machine>],
-        against machine: borrowing Machine,
-    ) async throws -> Bool {
-        for invariant in invariants {
-            do {
-                try await invariant.check(machine, self)
-            } catch TestControl.invalid where hasRecordedIssue {
-                return false
-            }
-            guard !hasRecordedIssue else {
-                return false
-            }
+    /// Runs a rule or invariant body with a block handle, freeing it as soon
+    /// as the body ends: a block's lines become final, and reach the report,
+    /// only once no handle can write to them, so the lines that close the
+    /// step must follow the free.
+    private func inBlock(_ body: (borrowing TestCase) async throws -> Void) async throws {
+        let block = try block()
+        try await body(block)
+    }
+
+    /// A handle that prints beneath this test case's current line, indented.
+    ///
+    /// It draws from this test case's own choices, and numbers its reported
+    /// draws afresh.
+    private func block() throws -> TestCase {
+        var block: OpaquePointer?
+        try context.check(
+            unsafe hegel_test_case_block(context.handle, handle, 2, &block)
+        )
+        guard let block = unsafe block else {
+            throw HegelError("Hegel returned an empty block handle.")
         }
-        return true
+        do {
+            return try unsafe TestCase(handle: block)
+        } catch {
+            _ = unsafe hegel_test_case_free(context.handle, block)
+            throw error
+        }
     }
 
     private func stateMachine(
@@ -329,3 +415,5 @@ extension TestCase {
 
 /// `HEGEL_STATE_MACHINE_DONE`, whose `INT64_MIN` definition Swift cannot import.
 private let stateMachineDone = Int64.min
+
+private let roundLabel = GeneratorLabel("hegel-swift.stateMachine.round")

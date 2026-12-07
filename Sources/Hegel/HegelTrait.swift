@@ -63,7 +63,6 @@ public struct HegelTrait: TestTrait, SuiteTrait, TestScoping {
                     return issue.withHegelContext(
                         printedOutput: context.printedOutput,
                         reproduction: reproduction,
-                        stateMachineRules: context.stateMachineRuleTrace,
                     )
                 }
             }
@@ -176,26 +175,11 @@ extension Issue {
     fileprivate consuming func withHegelContext(
         printedOutput: String,
         reproduction: String,
-        stateMachineRules: [String]?,
     ) -> Self {
         if !printedOutput.isEmpty {
             comments.append(Comment(rawValue: printedOutput))
         }
         comments.append("Hegel reproduction: \(reproduction)")
-        if let stateMachineRules {
-            let steps =
-                stateMachineRules.isEmpty
-                ? ["Initial invariant check"]
-                : stateMachineRules.enumerated().map { index, rule in
-                    "Step \(index + 1): \(rule)"
-                }
-            comments.append(
-                Comment(
-                    rawValue: (["Hegel state machine trace:"] + steps)
-                        .joined(separator: "\n")
-                )
-            )
-        }
         return self
     }
 }

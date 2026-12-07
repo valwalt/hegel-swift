@@ -87,7 +87,7 @@ struct StateMachineTests {
                 InitialInvariantTests.capturedIssue.withLock { $0 = issue }
                 return nil
             },
-            .hegel(searchSettings()),
+            .hegel(reportSettings()),
         )
         func `reports failures from the initial invariant check`() async throws {
             Self.capturedIssue.withLock { $0 = nil }
@@ -98,9 +98,9 @@ struct StateMachineTests {
 
             let issue = try #require(Self.capturedIssue.withLock { $0 })
             #expect(
-                issue.comments.last == """
-                    Hegel state machine trace:
-                    Initial invariant check
+                issue.comments.first == """
+                    Checking invariants on the initial state.
+                    Invariant fails initially failed:
                     """
             )
         }
@@ -141,9 +141,9 @@ struct StateMachineTests {
                 }
                 return nil
             },
-            .hegel(searchSettings()),
+            .hegel(reportSettings(testCases: 200)),
         )
-        func `shrinks rule sequences`() async throws {
+        func `shrinks rule sequences and reports each step`() async throws {
             Self.capturedFailure.withLock { $0 = nil }
 
             try await property { tc in
@@ -152,12 +152,20 @@ struct StateMachineTests {
 
             let captured = try #require(Self.capturedFailure.withLock { $0 })
             #expect(captured.failure.steps == 3)
+            // Each rule body reports its draws beneath its step, numbered afresh.
             #expect(
-                captured.issue.comments.last == """
-                    Hegel state machine trace:
-                    Step 1: increment
-                    Step 2: increment
-                    Step 3: increment
+                captured.issue.comments.first == """
+                    Checking invariants on the initial state.
+                    Step 1: increment {
+                      let amount1 = 1
+                    }
+                    Step 2: increment {
+                      let amount1 = 1
+                    }
+                    Step 3: increment {
+                      let amount1 = 1
+                    }
+                    Rule increment failed:
                     """
             )
         }
@@ -166,11 +174,17 @@ struct StateMachineTests {
             var steps = 0
 
             static var rules: Rules {
-                rule("increment") { machine, _ in
-                    machine.steps += 1
+                rule("increment") { machine, tc in
+                    machine.steps += try tc.draw(.integers(in: 1...1), named: "amount")
                     guard machine.steps < 3 else {
                         throw Failure(steps: machine.steps)
                     }
+                }
+            }
+
+            static var invariants: Invariants {
+                invariant("counts up") { machine in
+                    #expect(machine.steps >= 0)
                 }
             }
         }

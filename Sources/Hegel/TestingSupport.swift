@@ -23,7 +23,6 @@ package final class _HegelIssueContext: Sendable {
     private let fallbackOrigin: String
     private let firstIssue = Mutex<RecordedIssue?>(nil)
     private let printed = Mutex(PrintedOutput())
-    private let stateMachineRules = Mutex<[String]?>(nil)
 
     init(
         phase: Phase,
@@ -78,19 +77,6 @@ package final class _HegelIssueContext: Sendable {
     /// What the replayed test case printed so far: its draws and notes.
     var printedOutput: String {
         printed.withLock { $0.lines.joined(separator: "\n") }
-    }
-
-    func beginStateMachine() {
-        stateMachineRules.withLock { $0 = [] }
-    }
-
-    func recordStateMachineRule(_ name: StaticString) {
-        let name = String(describing: name)
-        stateMachineRules.withLock { $0?.append(name) }
-    }
-
-    var stateMachineRuleTrace: [String]? {
-        stateMachineRules.withLock { $0 }
     }
 }
 
