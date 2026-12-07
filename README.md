@@ -94,6 +94,8 @@ Use `AnyGenerator<Value>` or `.eraseToAnyGenerator()` when storage or a dynamic 
 
 For stateful tests, `@StateMachine` collects methods marked with `@Rule` and `@Invariant`. Hegel generates and shrinks sequences of rules. Invariants run at the start and end of each sequence and at points selected by Hegel. A failure reports the sequence step by step, as `Step 1: push {`, with the values each rule drew indented beneath its step. See the [state-machine tests](Tests/HegelTests/StateMachineTests.swift) for examples.
 
+For a simpler loop, `testCase.repeat { testCase in ... }` runs its body as many times as Hegel chooses and shrinks a failure to the fewest iterations, reporting each beneath `// Repetition #N`. In a concurrent test, give each task a `clone()` and call `setWorker(_:)` on it, so the report attributes each line to its worker.
+
 ## Failures and configuration
 
 The library suppresses intermediate expectation failures while searching and shrinking. Swift Testing reports the failure from the minimized case, with the values it drew and a reproduction blob attached:

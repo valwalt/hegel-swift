@@ -147,6 +147,11 @@ public struct TestCase: ~Copyable {
         }
     }
 
+    /// Rejects the current draw unconditionally, as `assume(false)` does.
+    public func reject() throws -> Never {
+        throw TestControl.invalid
+    }
+
     /// Guides Hegel toward examples with larger values under a stable label.
     ///
     /// Each label may be targeted once per test case.
@@ -443,6 +448,20 @@ public struct TestCase: ~Copyable {
             _ = unsafe hegel_test_case_free(context.handle, clone)
             throw error
         }
+    }
+
+    /// Attributes what this test case prints from now on to concurrent worker
+    /// `index`, so a failure's report reads across the workers of a
+    /// concurrent test: each line starts with `[worker N +X.XXXms]`, the
+    /// time since the test case started.
+    ///
+    /// Give each concurrent task a clone with an index of its own. Clones
+    /// made afterwards inherit the attribution.
+    public func setWorker(_ index: Int) throws(HegelError) {
+        precondition(index >= 0, "A worker index cannot be negative.")
+        try context.check(
+            unsafe hegel_test_case_set_worker(context.handle, handle, Int64(index))
+        )
     }
 }
 

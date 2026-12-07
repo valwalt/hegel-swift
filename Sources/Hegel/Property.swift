@@ -445,7 +445,9 @@ private struct PropertyAttempt {
             throw error
         }
         var error = error
-        if case .invalid? = error as? TestControl, issueContext.hasRecordedIssue {
+        if error is LoopDone {
+            error = nil
+        } else if case .invalid? = error as? TestControl, issueContext.hasRecordedIssue {
             // An issue recorded before an assumption failed still fails the case.
             error = nil
         }
