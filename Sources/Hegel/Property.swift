@@ -1,7 +1,6 @@
 import CHegel
 import Testing
 
-/// A failure a run reported.
 struct RunFailure {
     var origin: String
     /// The blob that replays the failure, or nil when the run reproduced
@@ -176,7 +175,6 @@ struct Run: ~Copyable {
         )
     }
 
-    /// Reads an optional string the failure lends.
     private func string(
         _ read: (OpaquePointer?, UnsafeMutablePointer<UnsafePointer<hegel_string_t>?>) ->
             hegel_result_t
@@ -187,12 +185,10 @@ struct Run: ~Copyable {
     }
 }
 
-/// Searches for a counterexample to a synchronous throwing Swift Testing property.
+/// Searches for a test case that records an issue or throws, then shrinks and
+/// replays it so that Swift Testing reports its issues and error.
 ///
-/// Draw values from the borrowed test case. Swift Testing issues and errors
-/// escaping `property` mark that case as interesting. Hegel shrinks the case,
-/// then reports the native issue or rethrows the original error from its final
-/// replay. Apply the `.hegel` trait to the containing test or suite.
+/// Requires the `.hegel` trait on the containing test or suite.
 public func property(
     fileID: StaticString = #fileID,
     line: UInt = #line,
@@ -202,12 +198,7 @@ public func property(
     try runner.run(property)
 }
 
-/// Searches for a counterexample to an asynchronous throwing Swift Testing property.
-///
-/// Draw values from the borrowed test case. Swift Testing issues and errors
-/// escaping `property` mark that case as interesting. Hegel shrinks the case,
-/// then reports the native issue or rethrows the original error from its final
-/// replay. Apply the `.hegel` trait to the containing test or suite.
+/// The asynchronous form of the synchronous `property(fileID:line:_:)`.
 public func property(
     fileID: StaticString = #fileID,
     line: UInt = #line,

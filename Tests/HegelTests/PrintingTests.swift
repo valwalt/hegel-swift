@@ -36,7 +36,6 @@ private func printedDraw<Value>(
     return (value, document.finish())
 }
 
-/// Splits a printed `open…close` sequence into its items.
 private func items(of printed: String, open: String, close: String) -> [String]? {
     guard printed.hasPrefix(open), printed.hasSuffix(close) else { return nil }
     let inner = printed.dropFirst(open.count).dropLast(close.count)

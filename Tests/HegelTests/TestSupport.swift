@@ -68,7 +68,6 @@ final class CapturedIssues<Value: Sendable>: TestTrait, TestScoping {
 }
 
 extension CapturedIssues where Value == Issue {
-    /// Captures the issues `isExpected` accepts.
     convenience init(where isExpected: @escaping @Sendable (Issue) -> Bool) {
         self.init { isExpected($0) ? $0 : nil }
     }

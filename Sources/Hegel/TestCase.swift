@@ -22,10 +22,7 @@ struct TestFailure {
     var detail: String?
 }
 
-/// One linear test case supplied by Hegel.
-///
-/// A test case can be borrowed for any number of draws. The runner consumes it
-/// exactly once when the property finishes.
+/// One test case supplied by Hegel.
 @safe
 public struct TestCase: ~Copyable {
     var context: Context
@@ -69,12 +66,9 @@ public struct TestCase: ~Copyable {
         _ = unsafe hegel_test_case_free(context.handle, handle)
     }
 
-    /// Draws a value and reports it with a failing test case.
+    /// Draws a value, reported with a failing test case as `let drawN = value`.
     ///
-    /// The value prints as `let drawN = value`, numbered per test case, in the
-    /// representation the generator prints. A draw made while another value
-    /// is drawn, such as inside a generator, is part of that value and is not
-    /// reported on its own.
+    /// A draw inside another, such as in a `Gen`, is not reported on its own.
     public func draw<Value>(_ generator: some Generator<Value>) throws -> Value {
         try draw(generator, named: "draw")
     }
@@ -112,11 +106,7 @@ public struct TestCase: ~Copyable {
         }
     }
 
-    /// Draws a value, printing its representation to `printer`.
-    ///
-    /// A generator built from other generators draws its components through
-    /// this, so each prints within the generator's own representation, and its
-    /// choices get a span of their own.
+    /// Draws a value in a span of its own, printing it to `printer`.
     public func draw<Value>(
         _ generator: some Generator<Value>,
         printingTo printer: inout Printer,
@@ -140,14 +130,13 @@ public struct TestCase: ~Copyable {
         }
     }
 
-    /// Rejects the current draw when a property precondition is false.
+    /// Rejects the test case unless `condition` holds.
     public func assume(_ condition: @autoclosure () -> Bool) throws {
         guard condition() else {
             throw TestControl.invalid
         }
     }
 
-    /// Rejects the current draw unconditionally, as `assume(false)` does.
     public func reject() throws -> Never {
         throw TestControl.invalid
     }
@@ -172,7 +161,7 @@ public struct TestCase: ~Copyable {
     }
 
     /// Records an observation counted once per generated test case for this label.
-    /// Enable `Settings.showStatistics` to print the report.
+    /// Enable `.hegel.showStatistics()` to print the report.
     public func event(_ label: String) throws(HegelError) {
         let result = label.withHegelString { label in
             unsafe hegel_event(context.handle, handle, label)
@@ -181,7 +170,7 @@ public struct TestCase: ~Copyable {
     }
 
     /// Records a finite numeric observation. A label may be observed repeatedly.
-    /// Enable `Settings.showStatistics` to print the distribution summary.
+    /// Enable `.hegel.showStatistics()` to print the distribution summary.
     public func event(_ value: Double, label: String) throws(HegelError) {
         let result = label.withHegelString { label in
             unsafe hegel_event_value(context.handle, handle, value, label)
@@ -322,7 +311,6 @@ public struct TestCase: ~Copyable {
         return unsafe String(output)
     }
 
-    /// Runs `body` in a span labelled `label`.
     func withSpan<Result>(
         label: GeneratorLabel,
         _ body: () throws -> Result,
@@ -391,7 +379,6 @@ public struct TestCase: ~Copyable {
         }
     }
 
-    /// Whether the property attempt running this test case recorded an issue.
     var hasRecordedIssue: Bool {
         _HegelScope.current.issueContext?.hasRecordedIssue == true
     }
@@ -451,12 +438,10 @@ public struct TestCase: ~Copyable {
     }
 
     /// Attributes what this test case prints from now on to concurrent worker
-    /// `index`, so a failure's report reads across the workers of a
-    /// concurrent test: each line starts with `[worker N +X.XXXms]`, the
-    /// time since the test case started.
+    /// `index`, starting each line with `[worker N +X.XXXms]`.
     ///
-    /// Give each concurrent task a clone with an index of its own. Clones
-    /// made afterwards inherit the attribution.
+    /// Give each concurrent task a clone with an index of its own. Later
+    /// clones inherit the attribution.
     public func setWorker(_ index: Int) throws(HegelError) {
         precondition(index >= 0, "A worker index cannot be negative.")
         try context.check(
@@ -481,7 +466,6 @@ private func integerBytes<Integer: FixedWidthInteger>(_ value: Integer) -> [UInt
 
 // MARK: - TestCaseOutput
 
-/// What a test-case handle prints, and what decides it.
 final class TestCaseOutput {
     /// The handle's region of the test case's document, or a discarding
     /// printer when libhegel will not use what the test case prints.

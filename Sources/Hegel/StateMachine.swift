@@ -26,7 +26,7 @@ public struct Rule<Machine: ~Copyable> {
 }
 
 /// A named property checked initially, finally, and at Hegel-selected join points.
-/// Set `alwaysCheck` to check every join point instead of sampling.
+/// Set `alwaysCheck` to check at every join point instead of sampling.
 public struct Invariant<Machine: ~Copyable> {
     var name: StaticString
     var alwaysCheck: Bool
@@ -101,9 +101,6 @@ extension StateMachine where Self: ~Copyable {
 
 extension TestCase {
     /// Runs a fresh state machine until Hegel exhausts its chosen rule sequence.
-    ///
-    /// A failing test case reports each step under a heading, with the values
-    /// its rule drew indented beneath it.
     public func run<Machine: StateMachine & ~Copyable>(
         _ machine: consuming Machine
     ) async throws {

@@ -1,15 +1,14 @@
 import CHegel
 
-/// Explicit overrides over an engine-resolved profile for a Hegel property-test run.
-/// Unspecified fields inherit from the enclosing suite and selected profile.
+/// Overrides of an engine profile. A `nil` field inherits from the enclosing
+/// suite and the profile.
 public struct Settings: Sendable {
     @nonexhaustive
     public enum Database: Sendable {
-        /// Resets persistence to the engine's default database location.
+        /// The engine's default location, rather than an inherited one.
         case `default`
-        /// Disables persistence and reuse of interesting examples.
         case disabled
-        /// Stores and reuses interesting examples in the given directory.
+        /// A directory.
         case path(String)
     }
 
@@ -28,17 +27,11 @@ public struct Settings: Sendable {
             self.rawValue = rawValue
         }
 
-        /// Runs hard-coded explicit examples.
         public static var explicit: Self { Self(rawValue: 1 << 0) }
-        /// Replays examples from the failure database.
         public static var reuse: Self { Self(rawValue: 1 << 1) }
-        /// Generates fresh test cases.
         public static var generate: Self { Self(rawValue: 1 << 2) }
-        /// Guides generation toward observed target scores.
         public static var target: Self { Self(rawValue: 1 << 3) }
-        /// Minimizes discovered failures.
         public static var shrink: Self { Self(rawValue: 1 << 4) }
-        /// Runs every available phase.
         public static var all: Self {
             [.explicit, .reuse, .generate, .target, .shrink]
         }
@@ -51,15 +44,10 @@ public struct Settings: Sendable {
             self.rawValue = rawValue
         }
 
-        /// Suppresses the check for too many rejected cases.
         public static var filterTooMuch: Self { Self(rawValue: 1 << 0) }
-        /// Suppresses the check for unusually slow test cases.
         public static var tooSlow: Self { Self(rawValue: 1 << 1) }
-        /// Suppresses the check for impractically large generated data.
         public static var testCasesTooLarge: Self { Self(rawValue: 1 << 2) }
-        /// Suppresses the check for a disproportionately large initial case.
         public static var largeInitialTestCase: Self { Self(rawValue: 1 << 3) }
-        /// Suppresses every available health check.
         public static var all: Self {
             [.filterTooMuch, .tooSlow, .testCasesTooLarge, .largeInitialTestCase]
         }
@@ -86,47 +74,26 @@ public struct Settings: Sendable {
         case urandom
     }
 
-    /// An explicit seed policy. Omit it to inherit the engine or suite setting.
     public enum Seed: Sendable, Equatable {
         /// Clears a fixed seed; the engine still honors `derandomize` for unseeded runs.
         case automatic
         case fixed(UInt64)
     }
 
-    /// The engine profile to resolve, or `nil` to inherit the suite's selection.
-    /// Without a selection, Hegel resolves `default` using `hegel.toml` and the environment.
     public var profile: String?
-
-    /// The maximum number of valid test cases, or `nil` to inherit.
     public var testCases: UInt64?
-    /// The amount of engine diagnostic output, or `nil` to inherit.
     public var verbosity: Verbosity?
-    /// An explicit seed policy, or `nil` to inherit.
     public var seed: Seed?
-    /// Whether an unseeded run derives a stable seed from the test identifier.
     public var derandomize: Bool?
-    /// The location used to persist examples, or `nil` to inherit.
     public var database: Database?
-    /// The property-test lifecycle phases to run, or `nil` to inherit.
     public var phases: Phases?
-    /// Whether to print event statistics, or `nil` to inherit.
     public var showStatistics: Bool?
-    /// Whether to print a copy-pasteable reproduction trait after failure, or `nil` to inherit.
     public var printReproduction: Bool?
-    /// Health checks to suppress, or `nil` to inherit. An empty set enables every check.
     public var suppressedHealthChecks: HealthChecks?
-    /// Whether to keep searching after a failure for failures elsewhere and
-    /// report each, or `nil` to inherit.
     public var reportMultipleFailures: Bool?
-    /// Whether to stop generating at the first failure rather than use the
-    /// whole test-case budget first, or `nil` to inherit.
     public var stopOnFirstFailure: Bool?
-    /// How to react to nondeterministic tests, or `nil` to inherit.
     public var nondeterminismStrictness: NondeterminismStrictness?
-    /// The source of randomness, or `nil` to inherit.
     public var backend: Backend?
-    /// Whether a test case may make any number of choices, rather than
-    /// overrunning at the engine's limit, or `nil` to inherit.
     public var unboundedChoices: Bool?
 
     public init(
@@ -192,10 +159,9 @@ extension Settings {
     /// as the engine profile `name` for the rest of the process, replacing
     /// any earlier registration of that name.
     ///
-    /// Settings resolve when a property starts, so a property that selects
-    /// the profile sees it once this returns. A `hegel.toml` section for
-    /// `name` still applies over the snapshot. Names are ASCII letters,
-    /// digits, `-`, and `_`; `base` and `default` are reserved.
+    /// A `hegel.toml` section for `name` still applies over the snapshot.
+    /// Names are ASCII letters, digits, `-`, and `_`; `base` and `default`
+    /// are reserved.
     public static func registerProfile(_ name: String, _ settings: Settings) throws {
         let settings = try CSettings(settings, databaseKey: nil)
         try name.withHegelString { name in
@@ -214,9 +180,8 @@ extension Settings {
     /// selection.
     ///
     /// It takes precedence over `HEGEL_DEFAULT_PROFILE` and the `default`
-    /// entry in `hegel.toml`. Properties already running are unaffected, and
-    /// since tests run in parallel, prefer `hegel.toml` unless the selection
-    /// is made before any property starts.
+    /// entry in `hegel.toml`. Since tests run in parallel, prefer `hegel.toml`
+    /// unless this runs before any property starts.
     public static func setDefaultProfile(_ name: String?) throws {
         let context = try Context()
         try (name ?? "").withHegelString { name in

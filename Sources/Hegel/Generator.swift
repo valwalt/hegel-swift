@@ -1,38 +1,19 @@
 /// A recipe for values whose choices are supplied by Hegel.
-///
-/// Draw values with `TestCase.draw(_:)`, which reports each value with a
-/// failing test case, or with `TestCase.drawSilently(_:)`. Either groups the
-/// draw's choices in a span labelled with the generator's `label`. A generator
-/// built from other generators draws them through the test case too, so each
-/// component's choices get a span of their own.
-///
-/// A generator prints each value's representation as it draws it. Generators
-/// that compute their values, such as integers, strings, `map`, `constant`,
-/// `sampled`, and `Gen`, print the value's debug representation. Generators
-/// that assemble values from components, such as collections, tuples,
-/// `optional`, `filter`, `flatMap`, and `recursive`, print each component
-/// through its own generator. `oneOf` and `AnyGenerator` print through the
-/// generator they hold. Change how a generator prints with `printed(with:)`
-/// or `printedByReflection()`.
-///
-/// Hegel searches with silent draws and replays failures with printing ones.
-/// A silent draw runs the same `draw(in:printingTo:)` with a printer that
-/// discards everything, so both make the same choices. Skip formatting done
-/// only for printing when `Printer.shouldPrint` is false.
 public protocol Generator<Value> {
     associatedtype Value
 
-    /// Identifies the drawing recipe, including the labels of its components.
+    /// Identifies the recipe to the shrinker, including its components' labels.
     ///
-    /// The default label is derived from the conforming type's name, which suits a
-    /// generator with no component generators.
+    /// Defaults to the conforming type's name, which suits a generator without
+    /// components.
     var label: GeneratorLabel { get }
 
-    /// Produces a value, printing its representation to `printer`.
+    /// Produces a value, printing it to `printer`.
     ///
-    /// Called inside this generator's span by `TestCase.draw(_:printingTo:)`,
-    /// and by `TestCase.drawSilently(_:)` with a discarding printer. Draw
-    /// components through `TestCase.draw(_:printingTo:)` too.
+    /// Draw each component through `TestCase.draw(_:printingTo:)`, which gives
+    /// its choices a span of their own. Silent draws pass a discarding printer,
+    /// so skip formatting that only printing needs when `Printer.shouldPrint`
+    /// is false.
     func draw(in testCase: borrowing TestCase, printingTo printer: inout Printer) throws -> Value
 }
 
@@ -47,7 +28,6 @@ extension Generator {
         return try draw(in: testCase, printingTo: &printer)
     }
 
-    /// Erases the recipe's concrete type while retaining its identity, draws, and printing.
     public func eraseToAnyGenerator() -> AnyGenerator<Value> {
         AnyGenerator(self)
     }
@@ -58,9 +38,7 @@ public enum Generators {}
 
 // MARK: - AnyGenerator
 
-/// An explicitly type-erased generator, for dynamic branches and heterogeneous storage.
-///
-/// Erasing a generator keeps how it prints.
+/// A type-erased generator, for dynamic branches and heterogeneous storage.
 public struct AnyGenerator<Value>: Generator {
     public var label: GeneratorLabel
     private var body: (borrowing TestCase, inout Printer) throws -> Value

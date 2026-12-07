@@ -16,8 +16,7 @@ public struct RunError: Error, CustomStringConvertible, Sendable {
         /// Suppress it with `suppressingHealthChecks` if that is intended.
         case failedHealthCheck(Settings.HealthChecks)
         /// The test behaved nondeterministically under the `.error`
-        /// nondeterminism strictness. The default strictness confirms such
-        /// failures by replaying them, and reports them with a caveat.
+        /// nondeterminism strictness.
         case flaky
         /// Too few test cases satisfied the property's assumptions.
         case unsatisfiable
@@ -26,7 +25,6 @@ public struct RunError: Error, CustomStringConvertible, Sendable {
     }
 
     public var kind: Kind
-    /// The engine's explanation.
     public var description: String
 
     public init(_ kind: Kind, description: String) {

@@ -5,8 +5,7 @@ import CHegel
 /// One pretty-printed document, laid out by Hegel's layout engine.
 ///
 /// Print the content through `printer`, then render it once with `finish()`.
-/// A test case owns the document its draws and notes print into; a standalone
-/// document renders values yourself, and tests printing code.
+/// Use a standalone document to render values yourself or to test printing.
 ///
 ///     var document = Document(maxWidth: 10)
 ///     document.printer.sequence(open: "[", close: "]", ["first", "second"]) {
@@ -14,7 +13,6 @@ import CHegel
 ///     }
 ///     document.finish()  // "[first,\n second]"
 public struct Document: ~Copyable {
-    /// The surface the document's content is printed through.
     public var printer: Printer
 
     /// Creates an empty document whose lines stay within `maxWidth` characters
@@ -51,10 +49,6 @@ public struct Document: ~Copyable {
 /// a break point renders as its separator while the enclosing group fits on
 /// one line, and as a newline plus indentation once the group breaks. Groups
 /// break as a whole, outermost first.
-///
-/// Printing happens while a value is drawn, so a generator that may reject a
-/// draw prints each attempt inside `speculating(_:)` and keeps only the
-/// accepted one.
 @safe
 public struct Printer: ~Copyable {
     // A nil handle discards everything, so one drawing body serves silent and
@@ -64,7 +58,6 @@ public struct Printer: ~Copyable {
     /// for a printer that prints.
     private var context: OpaquePointer?
 
-    /// A printer that discards everything printed to it.
     public static var discarding: Printer {
         unsafe Printer(handle: nil)
     }
@@ -84,9 +77,9 @@ public struct Printer: ~Copyable {
 
     /// Whether printing has any effect.
     ///
-    /// False for a discarding printer and for one whose region was retracted
-    /// or already rendered. Check it to skip formatting whose only purpose is
-    /// to be printed.
+    /// False for a discarding printer, and for a deferred one whose hole was
+    /// discarded or has rendered. Check it to skip formatting whose only
+    /// purpose is to be printed.
     public var shouldPrint: Bool {
         guard let handle = unsafe handle else { return false }
         var live = false
@@ -211,11 +204,8 @@ public struct Printer: ~Copyable {
         emit("  // \(text)") { unsafe hegel_printer_comment($0, $1, $2) }
     }
 
-    /// Prints the body's output only if the body returns a result.
-    ///
-    /// Output is discarded when the body returns nil or throws, so a rejected
-    /// attempt, such as a filtered value or a duplicate element, never reaches
-    /// the document.
+    /// Keeps what the body prints only if it returns a result, so a rejected
+    /// attempt, such as a filtered value, never reaches the document.
     public mutating func speculating<Result>(
         _ body: (inout Printer) throws -> Result?
     ) rethrows -> Result? {

@@ -1,15 +1,9 @@
-// Factories are static members of `Generator`, so they read as leading-dot
-// expressions wherever a generator is expected:
-//
-//     try testCase.draw(.arrays(of: .integers(in: 0...10)))
-//
 // Integer and floating-point literals in a range default to `Int` and `Double`.
 // For another type, type one bound: `.integers(in: UInt8(200)...255)`.
 
 // MARK: - Simple recipes
 
 extension Generator {
-    /// Always generates the given value.
     public static func constant<Output>(_ value: Output) -> Self
     where Self == Generators.Constant<Output> {
         .init(
@@ -44,7 +38,6 @@ extension Generator {
         .sampled(from: values.sorted())
     }
 
-    /// Returns a generator over the supplied values, or `nil` when they are empty.
     public static func sampledIfPresent<Output>(
         from values: some BidirectionalCollection<Output>
     ) -> Self? where Self == Generators.Sampled<Output> {
@@ -52,7 +45,6 @@ extension Generator {
         return .sampled(from: values)
     }
 
-    /// Returns a stably ordered generator, or `nil` when no values are supplied.
     public static func sampledIfPresent<Output>(
         from values: some Collection<Output>,
         sortedBy areInIncreasingOrder: (Output, Output) -> Bool,
@@ -61,7 +53,6 @@ extension Generator {
         return .sampled(from: values, sortedBy: areInIncreasingOrder)
     }
 
-    /// Generates one of the type's cases.
     public static func cases<Output: CaseIterable>(of _: Output.Type) -> Self
     where Self == Generators.Sampled<Output>, Output.AllCases: BidirectionalCollection {
         .sampled(from: Output.allCases)
@@ -73,7 +64,6 @@ extension Generator {
         .oneOf(generators.compactMap(\.self))
     }
 
-    /// Generates a value from one of the supplied generators.
     public static func oneOf<Output>(_ generators: [any Generator<Output>]) -> Self
     where Self == Generators.OneOf<Output> {
         precondition(!generators.isEmpty)
@@ -87,7 +77,6 @@ extension Generator {
 // MARK: - Numbers
 
 extension Generator {
-    /// Generates integers within the given bounds.
     public static func integers<Integer: FixedWidthInteger>(
         in range: some RangeBounds<Integer>
     ) -> Self where Self == Generators.Integers<Integer> {
@@ -100,7 +89,6 @@ extension Generator {
         )
     }
 
-    /// Generates integers across the given type's full range.
     public static func integers<Integer: FixedWidthInteger>(_: Integer.Type) -> Self
     where Self == Generators.Integers<Integer> {
         .integers(in: Integer.min...Integer.max)
@@ -128,9 +116,6 @@ extension Generator {
         )
     }
 
-    /// Generates floating-point values of the given type.
-    ///
-    /// The values are finite unless NaN or infinity is explicitly allowed.
     public static func floats<Floating: BinaryFloatingPoint>(
         _: Floating.Type,
         allowingNaN: Bool = false,
@@ -147,7 +132,6 @@ extension Generator {
 }
 
 extension Generator where Self == Generators.Integers<Int> {
-    /// Generates integers across `Int`'s full range.
     public static var integers: Self {
         .integers(Int.self)
     }
@@ -161,12 +145,10 @@ extension Generator where Self == Generators.Floats<Double> {
 }
 
 extension Generator where Self == Generators.Booleans {
-    /// Generates uniformly distributed booleans.
     public static var booleans: Self {
         .booleans()
     }
 
-    /// Generates booleans that are true with the given probability.
     public static func booleans(probability: Double = 0.5) -> Self {
         precondition((0...1).contains(probability))
         return .init(probability: probability, label: GeneratorLabel("hegel-swift.booleans"))
@@ -176,12 +158,10 @@ extension Generator where Self == Generators.Booleans {
 // MARK: - Bytes and text
 
 extension Generator where Self == Generators.Bytes {
-    /// Generates byte strings using Hegel's default size budget.
     public static var bytes: Self {
         .bytes(size: ValidatedSizeBounds())
     }
 
-    /// Generates byte strings whose sizes fall within the given bounds.
     public static func bytes(size: some RangeBounds<Int>) -> Self {
         .bytes(size: ValidatedSizeBounds(size))
     }
@@ -192,19 +172,15 @@ extension Generator where Self == Generators.Bytes {
 }
 
 extension Generator where Self == Generators.Strings {
-    /// Generates Unicode strings using Hegel's default size budget.
     public static var strings: Self {
         .strings(of: .unicode)
     }
 
-    /// Generates strings of the scalars of `alphabet`, using Hegel's
-    /// default size budget.
     public static func strings(of alphabet: Alphabet) -> Self {
         .strings(of: alphabet, size: ValidatedSizeBounds())
     }
 
-    /// Generates strings of the scalars of `alphabet`, whose scalar counts
-    /// fall within the given bounds.
+    /// Generates strings whose scalar counts fall within `size`.
     public static func strings(
         of alphabet: Alphabet = .unicode,
         size: some RangeBounds<Int>,
@@ -223,8 +199,6 @@ extension Generator where Self == Generators.Strings {
 
     /// Generates strings that `pattern`, in Python `re` syntax, matches
     /// entirely, drawing only scalars of `alphabet` when given.
-    ///
-    /// Each string is a single choice, which shrinks within the pattern.
     public static func strings(of alphabet: Alphabet? = nil, matching pattern: String) -> Self {
         .init(
             specification: Result {
@@ -236,8 +210,6 @@ extension Generator where Self == Generators.Strings {
 
     /// Generates strings that contain a match of `pattern`, in Python `re`
     /// syntax, drawing only scalars of `alphabet` when given.
-    ///
-    /// Each string is a single choice, which shrinks within the pattern.
     public static func strings(
         of alphabet: Alphabet? = nil,
         containingMatchOf pattern: String,
@@ -250,7 +222,6 @@ extension Generator where Self == Generators.Strings {
         )
     }
 
-    /// Generates email addresses such as `alice@example.com`.
     public static var emails: Self {
         .init(
             specification: Result { try StringGeneratorHandle.emails() },
@@ -266,7 +237,6 @@ extension Generator where Self == Generators.Strings {
         )
     }
 
-    /// Generates fully qualified domain names.
     public static var domains: Self {
         .domains(maxLength: 255)
     }
@@ -286,12 +256,10 @@ extension Generator where Self == Generators.Strings {
 }
 
 extension Generator where Self == Generators.UnicodeScalars {
-    /// Generates arbitrary Unicode scalar values.
     public static var unicodeScalars: Self {
         .unicodeScalars(of: .unicode)
     }
 
-    /// Generates scalars of `alphabet`.
     public static func unicodeScalars(of alphabet: Alphabet) -> Self {
         .init(
             specification: Result {
@@ -320,13 +288,11 @@ extension Generator where Self == Generators.Mapped<Generators.UnicodeScalars, C
 // MARK: - Collections and products
 
 extension Generator {
-    /// Generates arrays whose sizes are chosen by Hegel.
     public static func arrays<Element: Generator>(of element: Element) -> Self
     where Self == Generators.Arrays<Element> {
         .arrays(of: element, size: ValidatedSizeBounds())
     }
 
-    /// Generates arrays whose sizes fall within the given bounds.
     public static func arrays<Element: Generator>(
         of element: Element,
         size: some RangeBounds<Int>,
@@ -358,13 +324,11 @@ extension Generator {
         )
     }
 
-    /// Generates sets whose sizes are chosen by Hegel.
     public static func sets<Element: Generator>(of element: Element) -> Self
     where Self == Generators.Sets<Element> {
         .sets(of: element, size: ValidatedSizeBounds())
     }
 
-    /// Generates sets whose sizes fall within the given bounds.
     public static func sets<Element: Generator>(
         of element: Element,
         size: some RangeBounds<Int>,
@@ -383,7 +347,6 @@ extension Generator {
         )
     }
 
-    /// Generates dictionaries whose sizes are chosen by Hegel.
     public static func dictionaries<Key: Generator, Element: Generator>(
         keys: Key,
         values: Element,
@@ -391,7 +354,6 @@ extension Generator {
         .dictionaries(keys: keys, values: values, size: ValidatedSizeBounds())
     }
 
-    /// Generates dictionaries whose sizes fall within the given bounds.
     public static func dictionaries<Key: Generator, Element: Generator>(
         keys: Key,
         values: Element,
@@ -416,7 +378,6 @@ extension Generator {
         )
     }
 
-    /// Generates a fixed-size inline array.
     public static func inlineArrays<let count: Int, Element: Generator>(of element: Element) -> Self
     where Self == Generators.InlineArrays<count, Element> {
         .init(
@@ -425,7 +386,6 @@ extension Generator {
         )
     }
 
-    /// Generates a fixed-shape tuple from its component generators.
     public static func tuple<each Element: Generator>(_ elements: repeat each Element) -> Self
     where Self == Generators.Tuple<(repeat (each Element).Value), repeat each Element> {
         var components: [GeneratorLabel] = []

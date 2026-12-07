@@ -31,7 +31,6 @@ extension Generators {
     }
 
     public struct OneOf<Value>: Generator {
-        // Erasure keeps how each generator prints.
         var generators: [AnyGenerator<Value>]
         public var label: GeneratorLabel
 
@@ -68,7 +67,6 @@ extension Generators {
         var transform: (Base.Value) throws -> Next
         public var label: GeneratorLabel
 
-        /// Draws a value, printing the generator chosen from the first value.
         public func draw(
             in testCase: borrowing TestCase,
             printingTo printer: inout Printer,
@@ -83,7 +81,6 @@ extension Generators {
         var predicate: (Base.Value) throws -> Bool
         public var label: GeneratorLabel
 
-        /// Draws an accepted value, printing only the accepted attempt.
         public func draw(
             in testCase: borrowing TestCase,
             printingTo printer: inout Printer,
@@ -108,7 +105,6 @@ extension Generators {
         var probability: Double
         public var label: GeneratorLabel
 
-        /// Draws an optional value, printed as `nil` or `Optional(value)`.
         public func draw(
             in testCase: borrowing TestCase,
             printingTo printer: inout Printer,
@@ -138,7 +134,6 @@ extension Generator {
         )
     }
 
-    /// Chooses a subsequent generator from the generated value.
     public func flatMap<Next: Generator>(
         _ transform: @escaping (Value) throws -> Next
     ) -> Generators.FlatMapped<Self, Next> {
@@ -149,8 +144,8 @@ extension Generator {
         )
     }
 
-    /// Keeps only values accepted by the predicate.
-    /// Each draw tries the original generator up to three times before rejecting the test case.
+    /// Keeps only values accepted by the predicate, rejecting the test case
+    /// after a few failed attempts.
     public func filter(
         _ predicate: @escaping (Value) throws -> Bool
     ) -> Generators.Filtered<Self> {
@@ -161,7 +156,6 @@ extension Generator {
         )
     }
 
-    /// Generates either no value or a value from this generator.
     public func optional(
         probabilityOfSome probability: Double = 0.5
     ) -> Generators.Optionals<Self> {
@@ -253,11 +247,7 @@ extension Generator {
 
 extension Generators.Mapped {
     /// Prints the drawn input wrapped in a call of `function`, rather than the
-    /// mapped value: `function(input)`.
-    ///
-    /// The mapped value's debug representation may not say how it came about.
-    /// Its constructor's name cannot be recovered from the transform, so name
-    /// it here:
+    /// mapped value:
     ///
     ///     let celsius = try testCase.draw(.floats.map(Celsius.init).printed(asCall: "Celsius"))
     ///

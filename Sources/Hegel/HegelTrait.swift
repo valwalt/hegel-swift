@@ -111,7 +111,6 @@ extension HegelTrait {
         return self
     }
 
-    /// Sets the amount of engine diagnostic output.
     public consuming func verbosity(_ verbosity: Settings.Verbosity) -> Self {
         configuredSettings.verbosity = verbosity
         return self
@@ -129,13 +128,11 @@ extension HegelTrait {
         return self
     }
 
-    /// Sets where Hegel persists and reuses interesting examples.
     public consuming func database(_ database: Settings.Database) -> Self {
         configuredSettings.database = database
         return self
     }
 
-    /// Sets the property-test lifecycle phases to run.
     public consuming func phases(_ phases: Settings.Phases) -> Self {
         configuredSettings.phases = phases
         return self
@@ -162,7 +159,6 @@ extension HegelTrait {
         return self
     }
 
-    /// Sets how a run reacts to a test that behaves differently when replayed.
     public consuming func nondeterminismStrictness(
         _ strictness: Settings.NondeterminismStrictness
     ) -> Self {
@@ -170,13 +166,13 @@ extension HegelTrait {
         return self
     }
 
-    /// Sets the source of randomness.
     public consuming func backend(_ backend: Settings.Backend) -> Self {
         configuredSettings.backend = backend
         return self
     }
 
-    /// Lets a test case make any number of choices.
+    /// Lets a test case make any number of choices, rather than overrunning at
+    /// the engine's limit.
     public consuming func unboundedChoices(_ enabled: Bool = true) -> Self {
         configuredSettings.unboundedChoices = enabled
         return self
@@ -196,7 +192,6 @@ extension Trait where Self == HegelTrait {
         Self()
     }
 
-    /// Integrates Hegel properties with Swift Testing.
     public static func hegel(_ settings: Settings) -> Self {
         Self(settings: settings)
     }

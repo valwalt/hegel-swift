@@ -1,7 +1,6 @@
 /// A generator built from an imperative sequence of draws.
 ///
-/// The draws are part of the built value, so they are not reported on their
-/// own: the value prints its debug representation.
+/// It prints its value's debug representation, not its draws.
 public struct Gen<Value>: Generator {
     public var label: GeneratorLabel
     private var body: (borrowing TestCase) throws -> Value

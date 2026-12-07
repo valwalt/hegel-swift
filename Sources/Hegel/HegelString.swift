@@ -5,7 +5,6 @@ import CHegel
 // functions are safe because the borrowed pointer cannot outlive `body`.
 
 extension String {
-    /// Lends the string's UTF-8 to libhegel for the duration of `body`.
     @safe
     func withHegelString<Result>(_ body: (hegel_string_t) throws -> Result) rethrows -> Result {
         let count = utf8.count

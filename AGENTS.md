@@ -13,6 +13,7 @@ Use `swift test -q`.
 - Push for structured concurrency, avoid unstructured `Task` where possible. No @unchecked Sendable.
 - Keep the good path unindented with early returns.
 - Add comments when they clarify a non-obvious invariant or tradeoff.
+- Document public API only where its name and signature leave a question open. Leave engine concepts to upstream's docs.
 - When deciding location of code: the more similar code is, the closer together it should be. At the same time, do not blindly append to existing files.
 - Use `// MARK: - [section title]` for significant thematic breaks. Titles often correspond to names of types.
 - Preconditions for internal invariants are encouraged.

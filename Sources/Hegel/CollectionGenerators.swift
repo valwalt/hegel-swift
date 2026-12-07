@@ -11,8 +11,6 @@ extension Generators {
         var uniqueness: (() -> (Element.Value) -> Bool)?
         public var label: GeneratorLabel
 
-        /// Draws an array, printing each element through its generator, and
-        /// nothing for a duplicate.
         public func draw(
             in testCase: borrowing TestCase,
             printingTo printer: inout Printer,
@@ -64,8 +62,6 @@ extension Generators {
         var size: ValidatedSizeBounds
         public var label: GeneratorLabel
 
-        /// Draws a set, printing each element through its generator, and
-        /// nothing for a duplicate.
         public func draw(
             in testCase: borrowing TestCase,
             printingTo printer: inout Printer,
@@ -99,8 +95,6 @@ extension Generators {
         var size: ValidatedSizeBounds
         public var label: GeneratorLabel
 
-        /// Draws a dictionary, printing each key and value through its
-        /// generator, and nothing for a duplicate key.
         public func draw(
             in testCase: borrowing TestCase,
             printingTo printer: inout Printer,
@@ -173,7 +167,6 @@ extension Generators {
         var element: Element
         public var label: GeneratorLabel
 
-        /// Draws an inline array, printing each element through its generator.
         public func draw(
             in testCase: borrowing TestCase,
             printingTo printer: inout Printer,
@@ -196,7 +189,6 @@ extension Generators {
         // `(repeat (each Element).Value)` against a concrete tuple in an opaque type.
         var pack: ((repeat (each Element).Value)) -> Value
 
-        /// Draws a tuple, printing each element through its generator.
         public func draw(
             in testCase: borrowing TestCase,
             printingTo printer: inout Printer,
@@ -246,7 +238,6 @@ struct CollectionHandle: ~Copyable {
         _ = unsafe hegel_collection_free(nil, rawValue)
     }
 
-    /// Whether the collection draws another element.
     func hasMore(in testCase: borrowing TestCase) throws -> Bool {
         var more = false
         try testCase.checkDraw(

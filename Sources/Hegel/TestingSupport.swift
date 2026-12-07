@@ -57,9 +57,7 @@ package final class _HegelIssueContext: Sendable {
 
 /// What a run reported of a failure, for the issues its replay records.
 struct FailureReport: Sendable {
-    /// What the failing test case printed: its draws and notes.
     var output: String
-    /// How reliably a nondeterministic failure reproduced.
     var caveat: String?
     /// The blob that replays the failure, or nil when the run reproduced
     /// one it was given.

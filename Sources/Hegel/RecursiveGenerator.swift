@@ -1,13 +1,10 @@
 import CHegel
 
 extension Generator {
-    /// Generates recursively defined values from distinct leaf and branch cases.
+    /// Generates recursively defined values from leaf and branch cases.
     ///
-    /// Hegel chooses whether each subvalue is a leaf or a branch. Branches nest
-    /// at most `maxDepth` levels, and an attempt that exceeds `maxLeaves` leaf
-    /// values is discarded and retried with a smaller target.
-    ///
-    /// The subtree passed to `branch` is erased to give the recursive definition a finite type.
+    /// Branches nest at most `maxDepth` levels, and an attempt with more than
+    /// `maxLeaves` leaves is discarded and retried smaller.
     public static func recursive<Leaf: Generator, Branch: Generator>(
         maxDepth: Int = 32,
         maxLeaves: Int = 100,
@@ -33,8 +30,6 @@ extension Generators {
 
         public var label: GeneratorLabel { definition.label }
 
-        /// Draws a value, printing each leaf and branch through its generator,
-        /// and nothing for an abandoned attempt.
         public func draw(
             in testCase: borrowing TestCase,
             printingTo printer: inout Printer,

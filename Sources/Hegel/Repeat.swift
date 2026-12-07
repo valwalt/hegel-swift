@@ -1,24 +1,18 @@
 import CHegel
 
 extension TestCase {
-    /// Runs `body` again and again until the test case ends, for as many
-    /// iterations as Hegel chooses.
+    /// Runs `body` for as many iterations as Hegel chooses, or until one fails,
+    /// so a failing loop shrinks to the fewest iterations.
     ///
-    /// It behaves like a loop that only a failure ends, except that Hegel
-    /// decides how many iterations run, so a failing loop shrinks to the
-    /// fewest. An iteration that fails an assumption is skipped, and the loop
-    /// goes on. Any other failure, including a recorded issue, ends the loop
-    /// and fails the test case. A failing test case reports what each
-    /// iteration drew indented beneath a `// Repetition #N` note, so draw
-    /// through the test case `body` receives.
+    /// An iteration that fails an assumption is skipped. Draw through the test
+    /// case `body` receives, so a report shows each iteration's draws beneath
+    /// its `// Repetition #N` note.
     ///
     ///     try tc.repeat { tc in
     ///         let amount = try tc.draw(.integers(in: 0...10))
     ///         account.deposit(amount)
     ///         #expect(account.balance >= 0)
     ///     }
-    ///
-    /// It never returns, since the test case ends with the loop.
     public func `repeat`(_ body: (borrowing TestCase) throws -> Void) throws -> Never {
         let loop = try RepeatLoop(in: self)
         var iteration = 0
@@ -41,10 +35,7 @@ extension TestCase {
         throw LoopDone()
     }
 
-    /// Runs `body` again and again until the test case ends, for as many
-    /// iterations as Hegel chooses.
-    ///
-    /// See the synchronous `repeat(_:)`.
+    /// The asynchronous form of the synchronous `repeat(_:)`.
     public func `repeat`(_ body: (borrowing TestCase) async throws -> Void) async throws -> Never {
         let loop = try RepeatLoop(in: self)
         var iteration = 0
@@ -100,7 +91,6 @@ private struct RepeatLoop: ~Copyable {
         _ = unsafe hegel_repeat_free(nil, rawValue)
     }
 
-    /// Whether Hegel runs another iteration.
     func continues(in testCase: borrowing TestCase) throws -> Bool {
         var more = false
         try testCase.checkDraw(

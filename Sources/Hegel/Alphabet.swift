@@ -32,13 +32,10 @@ public struct Alphabet: Sendable, ExpressibleByStringLiteral {
         case excluding(Set<Unicode.GeneralCategory>)
     }
 
-    /// Every scalar.
     public static var unicode: Alphabet { Alphabet() }
 
-    /// The scalars U+0000 through U+007F.
     public static var ascii: Alphabet { Alphabet(codec: .ascii) }
 
-    /// The scalars U+0000 through U+00FF.
     public static var latin1: Alphabet { Alphabet(codec: .latin1) }
 
     /// An alphabet of exactly the scalars of `scalars`.

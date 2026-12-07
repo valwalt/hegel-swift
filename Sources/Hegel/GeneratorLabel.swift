@@ -2,11 +2,9 @@ import CHegel
 
 /// Identifies a generator to the shrinker.
 ///
-/// The engine treats spans with equal labels as drawn by the same generator,
-/// and so as candidates for swapping, duplicating, and reordering. Generators
-/// that draw the same shape of value should share a label; generators that
-/// draw different shapes should not. A label only needs to be stable within a
-/// single test case.
+/// Generators that draw the same shape of value should share a label, and
+/// generators that draw different shapes should not. A label only needs to be
+/// stable within a test case.
 public struct GeneratorLabel: Hashable, Sendable {
     package var rawValue: UInt64
 

@@ -6,7 +6,6 @@ final class StringGeneratorHandle {
     var context: Context
     var handle: OpaquePointer
 
-    /// Builds a generator with one of libhegel's string generator constructors.
     private init(
         _ construct: (OpaquePointer, UnsafeMutablePointer<OpaquePointer?>) throws -> hegel_result_t
     ) throws {
@@ -66,8 +65,6 @@ final class StringGeneratorHandle {
         }
     }
 
-    /// Generates strings that match `pattern` in Python `re` syntax, entirely
-    /// or anywhere within them.
     static func regex(
         _ pattern: String,
         fullMatch: Bool,

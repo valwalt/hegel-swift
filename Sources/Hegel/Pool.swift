@@ -28,7 +28,6 @@ public struct Pool<Value>: ~Copyable {
 }
 
 extension TestCase {
-    /// Adds another active value to a state-machine pool.
     public func add<Value>(_ value: Value, to pool: inout Pool<Value>) throws {
         let poolHandle = unsafe try handle(for: &pool)
         var variableID: Int64 = 0
