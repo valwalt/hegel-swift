@@ -1,6 +1,6 @@
 # Hegel for Swift
 
-Property-based testing for [Swift Testing](https://github.com/swiftlang/swift-testing), powered by [Hegel](https://github.com/hegeldev/hegel-rust). Hegel generates test inputs and shrinks failures to small counterexamples.
+Property-based testing for [Swift Testing](https://github.com/swiftlang/swift-testing), powered by [Hegel](https://github.com/hegeldev/hegel). Hegel generates test inputs and shrinks failures to small counterexamples.
 
 > [!IMPORTANT]
 > `hegel-swift` is a work in progress and breaking changes are expected.
