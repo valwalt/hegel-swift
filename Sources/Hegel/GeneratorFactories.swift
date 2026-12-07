@@ -195,18 +195,93 @@ extension Generator where Self == Generators.Bytes {
 extension Generator where Self == Generators.Strings {
     /// Generates Unicode strings using Hegel's default size budget.
     public static var strings: Self {
-        .strings(size: ValidatedSizeBounds())
+        .strings(of: .unicode)
     }
 
-    /// Generates Unicode strings whose scalar counts fall within the given bounds.
-    public static func strings(size: some RangeBounds<Int>) -> Self {
-        .strings(size: ValidatedSizeBounds(size))
+    /// Generates strings of the scalars of `alphabet`, using Hegel's
+    /// default size budget.
+    public static func strings(of alphabet: Alphabet) -> Self {
+        .strings(of: alphabet, size: ValidatedSizeBounds())
     }
 
-    private static func strings(size: ValidatedSizeBounds) -> Self {
+    /// Generates strings of the scalars of `alphabet`, whose scalar counts
+    /// fall within the given bounds.
+    public static func strings(
+        of alphabet: Alphabet = .unicode,
+        size: some RangeBounds<Int>,
+    ) -> Self {
+        .strings(of: alphabet, size: ValidatedSizeBounds(size))
+    }
+
+    private static func strings(of alphabet: Alphabet, size: ValidatedSizeBounds) -> Self {
         .init(
-            specification: Result { try StringGeneratorHandle.text(size: size) },
+            specification: Result {
+                try StringGeneratorHandle.text(size: size, alphabet: alphabet)
+            },
             label: GeneratorLabel("hegel-swift.strings"),
+        )
+    }
+
+    /// Generates strings that `pattern`, in Python `re` syntax, matches
+    /// entirely, drawing only scalars of `alphabet` when given.
+    ///
+    /// Each string is a single choice, which shrinks within the pattern.
+    public static func strings(of alphabet: Alphabet? = nil, matching pattern: String) -> Self {
+        .init(
+            specification: Result {
+                try StringGeneratorHandle.regex(pattern, fullMatch: true, alphabet: alphabet)
+            },
+            label: GeneratorLabel("hegel-swift.strings.matching"),
+        )
+    }
+
+    /// Generates strings that contain a match of `pattern`, in Python `re`
+    /// syntax, drawing only scalars of `alphabet` when given.
+    ///
+    /// Each string is a single choice, which shrinks within the pattern.
+    public static func strings(
+        of alphabet: Alphabet? = nil,
+        containingMatchOf pattern: String,
+    ) -> Self {
+        .init(
+            specification: Result {
+                try StringGeneratorHandle.regex(pattern, fullMatch: false, alphabet: alphabet)
+            },
+            label: GeneratorLabel("hegel-swift.strings.containingMatch"),
+        )
+    }
+
+    /// Generates email addresses such as `alice@example.com`.
+    public static var emails: Self {
+        .init(
+            specification: Result { try StringGeneratorHandle.emails() },
+            label: GeneratorLabel("hegel-swift.emails"),
+        )
+    }
+
+    /// Generates `http` and `https` URLs.
+    public static var urls: Self {
+        .init(
+            specification: Result { try StringGeneratorHandle.urls() },
+            label: GeneratorLabel("hegel-swift.urls"),
+        )
+    }
+
+    /// Generates fully qualified domain names.
+    public static var domains: Self {
+        .domains(maxLength: 255)
+    }
+
+    /// Generates fully qualified domain names of at most `maxLength`
+    /// characters, which must be from 4 through 255.
+    public static func domains(maxLength: Int) -> Self {
+        precondition(
+            (4...255).contains(maxLength),
+            "A domain's maximum length must be in 4...255.",
+        )
+        return .init(
+            specification: Result { try StringGeneratorHandle.domains(maxLength: maxLength) },
+            label: GeneratorLabel("hegel-swift.domains"),
         )
     }
 }
@@ -214,9 +289,17 @@ extension Generator where Self == Generators.Strings {
 extension Generator where Self == Generators.UnicodeScalars {
     /// Generates arbitrary Unicode scalar values.
     public static var unicodeScalars: Self {
+        .unicodeScalars(of: .unicode)
+    }
+
+    /// Generates scalars of `alphabet`.
+    public static func unicodeScalars(of alphabet: Alphabet) -> Self {
         .init(
             specification: Result {
-                try StringGeneratorHandle.text(size: ValidatedSizeBounds(minimum: 1, maximum: 1))
+                try StringGeneratorHandle.text(
+                    size: ValidatedSizeBounds(minimum: 1, maximum: 1),
+                    alphabet: alphabet,
+                )
             },
             label: GeneratorLabel("hegel-swift.unicodeScalars"),
         )
@@ -226,7 +309,12 @@ extension Generator where Self == Generators.UnicodeScalars {
 extension Generator where Self == Generators.Mapped<Generators.UnicodeScalars, Character> {
     /// Generates single-scalar characters.
     public static var characters: Self {
-        Generators.UnicodeScalars.unicodeScalars.map { Character(String($0)) }
+        .characters(of: .unicode)
+    }
+
+    /// Generates single-scalar characters of `alphabet`.
+    public static func characters(of alphabet: Alphabet) -> Self {
+        Generators.UnicodeScalars.unicodeScalars(of: alphabet).map { Character(String($0)) }
     }
 }
 
