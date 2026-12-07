@@ -17,7 +17,7 @@ struct Celsius {
 /// Prints each drawn digit marked, so a printed component is told apart from
 /// the value's own representation.
 private var markedDigits: some Generator<Int> {
-    Generators.Integers.integers(in: 0...9).printed { digit, printer in
+    .integers(in: 0...9).printed { digit, printer in
         printer.text("<\(digit)>")
     }
 }
@@ -61,12 +61,10 @@ struct PrintingTests {
     func `floats spell non-finite values as expressions`() throws {
         var printedNonFinite = false
         try property { tc in
-            let generator: some Generator<Float> = .floats(
-                Float.self,
-                allowingNaN: true,
-                allowingInfinity: true,
+            let (value, printed) = try printedDraw(
+                .floats(Float.self, allowingNaN: true, allowingInfinity: true),
+                in: tc,
             )
-            let (value, printed) = try printedDraw(generator, in: tc)
             if value.isNaN {
                 #expect(printed == "Float.nan")
             } else if value.isInfinite {
@@ -136,8 +134,10 @@ struct PrintingTests {
         try property { tc in
             let (pair, printedPair) = try printedDraw(.tuple(markedDigits, .booleans), in: tc)
             #expect(printedPair == "(\(marked(pair.0)), \(pair.1))")
-            let inlineArrays: some Generator<[3 of Int]> = .inlineArrays(of: markedDigits)
-            let (array, printedArray) = try printedDraw(inlineArrays, in: tc)
+            let (array, printedArray): ([3 of Int], String) = try printedDraw(
+                .inlineArrays(of: markedDigits),
+                in: tc,
+            )
             #expect(
                 printedArray == "[\(marked(array[0])), \(marked(array[1])), \(marked(array[2]))]"
             )
@@ -206,20 +206,19 @@ struct PrintingTests {
     func `recursive values print only the attempt they keep`() throws {
         // Each value is spelled as it prints, so a leftover from an abandoned
         // attempt shows up as a difference.
-        let leaves = Generators.Integers.integers(in: 0...9).map(String.init).printed {
+        let leaves: some Generator<String> = .integers(in: 0...9).map(String.init).printed {
             value,
             printer in
             printer.text(value)
         }
         func pairs(of subtree: AnyGenerator<String>) -> some Generator<String> {
-            let pairs: some Generator<(String, String)> = .tuple(subtree, subtree)
-            return pairs.map { "pair((\($0), \($1)))" }.printed(asCall: "pair")
-        }
-        let trees: some Generator<String> = .recursive(maxLeaves: 3, branch: pairs) {
-            leaves
+            .tuple(subtree, subtree).map { "pair((\($0), \($1)))" }.printed(asCall: "pair")
         }
         try property { tc in
-            let (tree, printed) = try printedDraw(trees, in: tc)
+            let (tree, printed) = try printedDraw(
+                .recursive(maxLeaves: 3, branch: pairs) { leaves },
+                in: tc,
+            )
             #expect(printed == tree)
         }
     }

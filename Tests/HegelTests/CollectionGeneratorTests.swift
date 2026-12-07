@@ -71,12 +71,10 @@ struct CollectionGeneratorTests {
     @Test(.hegel(generationSettings()))
     func `fixed product generators preserve their element domains`() throws {
         let byte: some Generator<UInt8> = .integers(in: 200...255)
-        let tuple: some Generator<(UInt8, String)> = .tuple(byte, .strings(size: ...8))
-        let inlineArray: some Generator<[4 of UInt8]> = .inlineArrays(of: byte)
 
         try property { tc in
-            let (integer, string) = try tc.draw(tuple)
-            let fixed = try tc.draw(inlineArray)
+            let (integer, string) = try tc.draw(.tuple(byte, .strings(size: ...8)))
+            let fixed: [4 of UInt8] = try tc.draw(.inlineArrays(of: byte))
 
             #expect((200...255).contains(integer))
             #expect(string.unicodeScalars.count <= 8)

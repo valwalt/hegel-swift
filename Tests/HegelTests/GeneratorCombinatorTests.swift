@@ -94,12 +94,10 @@ struct GeneratorCombinatorTests {
 
     @Test(.hegel(generationSettings()))
     func `maps filtered enumerable values`() throws {
-        let generator: some Generator<Int> = .sampled(from: 0...10)
-            .filter { $0.isMultiple(of: 2) }
-            .map { $0 * 2 }
-
         try property { tc in
-            let value = try tc.draw(generator)
+            let value = try tc.draw(
+                .sampled(from: 0...10).filter { $0.isMultiple(of: 2) }.map { $0 * 2 }
+            )
             #expect(value.isMultiple(of: 4))
             #expect((0...20).contains(value))
         }
@@ -107,36 +105,33 @@ struct GeneratorCombinatorTests {
 
     @Test(.hegel(generationSettings()))
     func `flatMap can depend on an earlier draw`() throws {
-        let generator: some Generator<(Int, Int)> = .integers(in: 20...22)
-            .flatMap { value in
-                .constant((value, value + 1))
-            }
-
         try property { tc in
-            let (first, second) = try tc.draw(generator)
+            let (first, second) = try tc.draw(
+                .integers(in: 20...22).flatMap { .constant(($0, $0 + 1)) }
+            )
             #expect(second == first + 1)
         }
     }
 
     @Test(.hegel(generationSettings(testCases: 10)))
     func `oneOf ignores absent generators`() throws {
-        let generator: some Generator<Int> = .oneOf(
-            .sampledIfPresent(from: [Int]()),
-            .sampledIfPresent(from: [42]),
-            .constant(42),
-            nil,
-        )
-
         try property { tc in
-            let value = try tc.draw(generator)
+            let value = try tc.draw(
+                .oneOf(
+                    .sampledIfPresent(from: [Int]()),
+                    .sampledIfPresent(from: [42]),
+                    .constant(42),
+                    nil,
+                )
+            )
             #expect(value == 42)
         }
     }
 
     @Test
     func `recognizes empty samples in every ordering mode`() {
-        let ordered: Generators.Sampled<Int>? = .sampledIfPresent(from: [Int]())
-        let sorted: Generators.Sampled<Int>? = .sampledIfPresent(
+        let ordered: Generators.Sampled<_>? = .sampledIfPresent(from: [Int]())
+        let sorted: Generators.Sampled<_>? = .sampledIfPresent(
             from: AnyCollection<Int>([]),
             sortedBy: <,
         )
@@ -205,30 +200,23 @@ struct GeneratorCombinatorTests {
     @Test(.hegel(generationSettings(testCases: 10)))
     func `generates every CaseIterable case exactly once`() throws {
         let allCases = Set(Direction.allCases)
-        let generator: some Generator<Set<Direction>> = .sets(
-            of: .cases(of: Direction.self),
-            size: allCases.count,
-        )
 
         try property { tc in
-            let cases = try tc.draw(generator)
+            let cases = try tc.draw(.sets(of: .cases(of: Direction.self), size: allCases.count))
             #expect(cases == allCases)
         }
     }
 
     @Test(.hegel(generationSettings()))
     func `supports recursive generator definitions`() throws {
-        let recursive: some Generator<Tree> = .recursive(
-            maxDepth: 8,
-            maxLeaves: 16,
-        ) { tree in
-            .tuple(tree, tree).map { Tree.branch($0, $1) }
-        } leaf: {
-            .integers(in: 10...20).map(Tree.leaf)
-        }
-
         try property { tc in
-            let tree = try tc.draw(recursive)
+            let tree = try tc.draw(
+                .recursive(maxDepth: 8, maxLeaves: 16) { subtree in
+                    .tuple(subtree, subtree).map { Tree.branch($0, $1) }
+                } leaf: {
+                    .integers(in: 10...20).map(Tree.leaf)
+                }
+            )
             #expect(tree.leaves.allSatisfy { (10...20).contains($0) })
             #expect(tree.leaves.count <= 16)
             #expect(tree.depth <= 8)

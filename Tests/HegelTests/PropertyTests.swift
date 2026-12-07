@@ -497,13 +497,9 @@ struct PropertyTests {
         func `reports nothing of a draw that throws`() throws {
             Self.capturedComments.withLock { $0 = [] }
 
-            let failing: some Generator<Int> = .constant(3).map { _ in
-                throw Failure()
-            }
-
             try property { tc in
                 _ = try tc.draw(.constant(1))
-                _ = try? tc.draw(.tuple(.constant(2), failing))
+                _ = try? tc.draw(.tuple(.constant(2), .constant(3).map { _ in throw Failure() }))
                 _ = try tc.draw(.constant(4))
                 throw Failure()
             }
