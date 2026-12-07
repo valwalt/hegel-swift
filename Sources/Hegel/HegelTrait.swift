@@ -56,14 +56,11 @@ public struct HegelTrait: TestTrait, SuiteTrait, TestScoping {
                 switch context.phase {
                 case .exploring:
                     return nil
-                case .replaying(let reproduction):
+                case .replaying(let report):
                     guard isFirst else {
                         return nil
                     }
-                    return issue.withHegelContext(
-                        printedOutput: context.printedOutput,
-                        reproduction: reproduction,
-                    )
+                    return issue.withHegelContext(report)
                 }
             }
 
@@ -170,16 +167,19 @@ extension Trait where Self == HegelTrait {
 }
 
 extension Issue {
-    /// Annotates the replay's first issue. An issue recorded mid-replay sees
-    /// what the test case printed up to that point.
-    fileprivate consuming func withHegelContext(
-        printedOutput: String,
-        reproduction: String,
-    ) -> Self {
-        if !printedOutput.isEmpty {
-            comments.append(Comment(rawValue: printedOutput))
+    /// Annotates the replay's first issue with what the run reported of the
+    /// failure, as upstream prints it after the failure: what the failing
+    /// test case printed, the caveat, and the blob that reproduces it.
+    fileprivate consuming func withHegelContext(_ report: FailureReport) -> Self {
+        if !report.output.isEmpty {
+            comments.append(Comment(rawValue: report.output))
         }
-        comments.append("Hegel reproduction: \(reproduction)")
+        if let caveat = report.caveat {
+            comments.append(Comment(rawValue: "note: \(caveat)"))
+        }
+        if let reproduction = report.reproduction {
+            comments.append("Hegel reproduction: \(reproduction)")
+        }
         return self
     }
 }

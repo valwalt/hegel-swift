@@ -5,7 +5,7 @@ package import Testing
 package final class _HegelIssueContext: Sendable {
     enum Phase: Sendable {
         case exploring
-        case replaying(reproduction: String)
+        case replaying(FailureReport)
     }
 
     package struct RecordedIssue: Sendable {
@@ -13,16 +13,10 @@ package final class _HegelIssueContext: Sendable {
         package var description: String
     }
 
-    private struct PrintedOutput {
-        var lines: [String] = []
-        var isFinished = false
-    }
-
     let phase: Phase
     let owner: _HegelErrorReporter?
     private let fallbackOrigin: String
     private let firstIssue = Mutex<RecordedIssue?>(nil)
-    private let printed = Mutex(PrintedOutput())
 
     init(
         phase: Phase,
@@ -59,25 +53,17 @@ package final class _HegelIssueContext: Sendable {
     var hasRecordedIssue: Bool {
         recordedIssue != nil
     }
+}
 
-    /// Records a line the replayed test case printed.
-    func recordPrintedLine(_ line: String) {
-        printed.withLock { output in
-            guard !output.isFinished else { return }
-            output.lines.append(line)
-        }
-    }
-
-    /// Stops recording printed lines as the test case completes. What libhegel
-    /// prints then, the failure's diagnostic, would repeat the issue.
-    func finishPrintedOutput() {
-        printed.withLock { $0.isFinished = true }
-    }
-
-    /// What the replayed test case printed so far: its draws and notes.
-    var printedOutput: String {
-        printed.withLock { $0.lines.joined(separator: "\n") }
-    }
+/// What a run reported of a failure, for the issues its replay records.
+struct FailureReport: Sendable {
+    /// What the failing test case printed: its draws and notes.
+    var output: String
+    /// How reliably a nondeterministic failure reproduced.
+    var caveat: String?
+    /// The blob that replays the failure, or nil when the run reproduced
+    /// one it was given.
+    var reproduction: String?
 }
 
 /// Dynamically scoped state shared by Hegel's Swift Testing integration.

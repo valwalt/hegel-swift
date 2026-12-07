@@ -1,14 +1,23 @@
 import CHegel
 import Testing
 
-struct FailureSnapshot {
+/// A failure a run reported.
+struct RunFailure {
     var origin: String
-    var reproduction: String
+    /// The blob that replays the failure, or nil when the run reproduced
+    /// one it was given, or could not confirm a nondeterministic failure.
+    var reproduction: String?
+    /// What the failing test case printed: its draws and notes.
+    var output: String
+    /// How reliably a nondeterministic failure reproduced.
+    var caveat: String?
+    /// The failing test case's own description of its failure.
+    var diagnostic: String?
 }
 
 enum RunSummary {
     case passed
-    case failed(FailureSnapshot)
+    case failed([RunFailure])
     case error(String)
 }
 
@@ -17,18 +26,35 @@ struct Run: ~Copyable {
     var context: Context
     var handle: OpaquePointer
 
-    init(settings: borrowing CSettings) throws {
+    /// Starts a run that searches for a failure, or that replays
+    /// `reproduction` until a replay fails.
+    init(settings: borrowing CSettings, replaying reproduction: String? = nil) throws {
         let context = try Context()
         var handle: OpaquePointer?
-        try context.check(
-            unsafe hegel_run_start(
-                context.handle,
-                settings.handle,
-                hegel_output_stderr_callback(),
-                nil,
-                &handle,
+        if let reproduction {
+            try reproduction.withHegelString { reproduction in
+                try context.check(
+                    unsafe hegel_run_start_blob(
+                        context.handle,
+                        settings.handle,
+                        reproduction,
+                        hegel_output_stderr_callback(),
+                        nil,
+                        &handle,
+                    )
+                )
+            }
+        } else {
+            try context.check(
+                unsafe hegel_run_start(
+                    context.handle,
+                    settings.handle,
+                    hegel_output_stderr_callback(),
+                    nil,
+                    &handle,
+                )
             )
-        )
+        }
         guard let handle = unsafe handle else {
             throw HegelError("Hegel returned an empty run handle.")
         }
@@ -76,7 +102,7 @@ struct Run: ~Copyable {
         case HEGEL_RUN_STATUS_PASSED:
             return .passed
         case HEGEL_RUN_STATUS_FAILED:
-            return .failed(try unsafe failure(in: result))
+            return .failed(try unsafe failures(in: result))
         case HEGEL_RUN_STATUS_ERROR:
             var error: UnsafePointer<hegel_string_t>?
             try context.check(
@@ -93,27 +119,23 @@ struct Run: ~Copyable {
         }
     }
 
-    func failure(in result: OpaquePointer) throws -> FailureSnapshot {
+    private func failures(in result: OpaquePointer) throws -> [RunFailure] {
         var count = 0
         try context.check(
-            unsafe hegel_run_result_failure_count(
-                context.handle,
-                result,
-                &count,
-            )
+            unsafe hegel_run_result_failure_count(context.handle, result, &count)
         )
         guard count > 0 else {
             throw HegelError("Hegel reported a failed run without a counterexample.")
         }
+        return try (0..<count).map { index in
+            try unsafe failure(at: index, in: result)
+        }
+    }
 
+    private func failure(at index: Int, in result: OpaquePointer) throws -> RunFailure {
         var failure: OpaquePointer?
         try context.check(
-            unsafe hegel_run_result_failure(
-                context.handle,
-                result,
-                0,
-                &failure,
-            )
+            unsafe hegel_run_result_failure(context.handle, result, index, &failure)
         )
         guard let failure = unsafe failure else {
             throw HegelError("Hegel returned an empty failure.")
@@ -123,28 +145,28 @@ struct Run: ~Copyable {
         }
 
         var origin = unsafe hegel_string_t(data: nil, len: 0)
-        var reproduction: UnsafePointer<hegel_string_t>?
         try context.check(
-            unsafe hegel_failure_origin(
-                context.handle,
-                failure,
-                &origin,
-            )
+            unsafe hegel_failure_origin(context.handle, failure, &origin)
         )
-        try context.check(
-            unsafe hegel_failure_reproduction_blob(
-                context.handle,
-                failure,
-                &reproduction,
-            )
-        )
-        guard let reproduction = unsafe reproduction else {
-            throw HegelError("Hegel returned a failure without a reproduction.")
-        }
-        return FailureSnapshot(
+        return RunFailure(
             origin: unsafe String(origin),
-            reproduction: unsafe String(reproduction.pointee),
+            reproduction: try unsafe string {
+                unsafe hegel_failure_reproduction_blob($0, failure, $1)
+            },
+            output: try unsafe string { unsafe hegel_failure_output($0, failure, $1) } ?? "",
+            caveat: try unsafe string { unsafe hegel_failure_caveat($0, failure, $1) },
+            diagnostic: try unsafe string { unsafe hegel_failure_diagnostic($0, failure, $1) },
         )
+    }
+
+    /// Reads an optional string the failure lends.
+    private func string(
+        _ read: (OpaquePointer?, UnsafeMutablePointer<UnsafePointer<hegel_string_t>?>) ->
+            hegel_result_t
+    ) throws -> String? {
+        var string: UnsafePointer<hegel_string_t>?
+        try context.check(unsafe read(context.handle, &string))
+        return unsafe string.map { unsafe String($0.pointee) }
     }
 }
 
@@ -178,11 +200,15 @@ public func property(
     try await runner.run(property)
 }
 
-private struct ReplayRequest {
-    var reproduction: String
-    var origin: String
-    var failureExpected: Bool
+/// Why a replay did not reproduce the failure the run reported.
+private struct ReplayMiss: Error {
+    var reason: String
 }
+
+private let unconfirmed = """
+    Hegel could not confirm the failure well enough to replay it, so the property \
+    may be nondeterministic.
+    """
 
 #if os(WASI)
 @concurrent
@@ -212,33 +238,37 @@ private struct PropertyRunner: ~Copyable {
         self.settings = consume settings
     }
 
+    // Swift Testing records an issue the moment it happens, and a run only
+    // knows the report of a failure once it ends. So the run explores with
+    // issues suppressed, and each failure it reports is replayed once more
+    // to record its native issues, annotated with the run's report.
+
     consuming func run(
         _ property: (borrowing TestCase) throws -> Void
     ) throws {
-        if let replay = configuredReplay {
-            try run(replay, property)
-            return
-        }
-
-        var run = try Run(settings: settings)
+        var run = try Run(settings: settings, replaying: scope.reproduction)
         while let testCase = try run.next() {
             try attempt().run(consume testCase, property)
         }
-        guard let replay = try replay(after: run) else {
-            return
+        for failure in try failures(after: run) {
+            let attempt = replayAttempt(of: failure)
+            // A failure the run reproduced from the test's blob carries none.
+            guard let reproduction = failure.reproduction ?? scope.reproduction else {
+                attempt.report(failure, missedBecause: unconfirmed)
+                continue
+            }
+            do {
+                try attempt.run(makeReplay(reproduction, settings: settings), property)
+            } catch let miss as ReplayMiss {
+                attempt.report(failure, missedBecause: miss.reason)
+            }
         }
-        try self.run(replay, property)
     }
 
     consuming func run(
         _ property: (borrowing TestCase) async throws -> Void
     ) async throws {
-        if let replay = configuredReplay {
-            try await run(replay, property)
-            return
-        }
-
-        var run = try Run(settings: settings)
+        var run = try Run(settings: settings, replaying: scope.reproduction)
         while let testCase = try run.next() {
             #if os(WASI)
             // Prevent synchronous async completions from growing the Wasm stack.
@@ -246,91 +276,63 @@ private struct PropertyRunner: ~Copyable {
             #endif
             try await attempt().run(consume testCase, property)
         }
-        guard let replay = try replay(after: run) else {
-            return
+        for failure in try failures(after: run) {
+            let attempt = replayAttempt(of: failure)
+            // A failure the run reproduced from the test's blob carries none.
+            guard let reproduction = failure.reproduction ?? scope.reproduction else {
+                attempt.report(failure, missedBecause: unconfirmed)
+                continue
+            }
+            do {
+                try await attempt.run(makeReplay(reproduction, settings: settings), property)
+            } catch let miss as ReplayMiss {
+                attempt.report(failure, missedBecause: miss.reason)
+            }
         }
-        try await self.run(replay, property)
     }
 
-    private var configuredReplay: ReplayRequest? {
-        scope.reproduction.map {
-            ReplayRequest(
-                reproduction: $0,
-                origin: origin,
-                failureExpected: false,
-            )
-        }
-    }
-
-    private func replay(after run: borrowing Run) throws -> ReplayRequest? {
+    /// The failures the run reported, to replay in turn.
+    private func failures(after run: borrowing Run) throws -> [RunFailure] {
         switch try run.summary() {
         case .passed:
-            return nil
+            guard scope.reproduction == nil else {
+                throw HegelError(
+                    """
+                    The reproduction did not fail. The failure may have been fixed, or a \
+                    nondeterministic one may not have recurred within the replay budget. \
+                    Re-run to retry, or remove `.reproducing` once the failure is fixed.
+                    """
+                )
+            }
+            return []
         case .error(let message):
             throw HegelError(message)
-        case .failed(let failure):
+        case .failed(let failures):
             if try settings.shouldPrintReproduction() {
-                print("@Test(.hegel.reproducing(\(String(reflecting: failure.reproduction))))")
+                for case let reproduction? in failures.map(\.reproduction) {
+                    print("@Test(.hegel.reproducing(\(String(reflecting: reproduction))))")
+                }
             }
-            return ReplayRequest(
-                reproduction: failure.reproduction,
-                origin: failure.origin,
-                failureExpected: true,
-            )
+            return failures
         }
     }
 
     private func attempt() -> PropertyAttempt {
-        PropertyAttempt(
-            scope: scope,
-            origin: origin,
-            phase: .exploring,
-        )
+        PropertyAttempt(scope: scope, origin: origin, phase: .exploring)
     }
 
-    private func run(
-        _ replay: ReplayRequest,
-        _ property: (borrowing TestCase) throws -> Void,
-    ) throws {
-        let attempt = replayAttempt(replay)
-        let testCase = try makeReplay(
-            replay.reproduction,
-            settings: settings,
-            printingTo: attempt.issueContext,
+    private func replayAttempt(of failure: RunFailure) -> PropertyAttempt {
+        let report = FailureReport(
+            output: failure.output,
+            caveat: failure.caveat,
+            reproduction: failure.reproduction,
         )
-        try attempt.run(consume testCase, property)
-    }
-
-    private func run(
-        _ replay: ReplayRequest,
-        _ property: (borrowing TestCase) async throws -> Void,
-    ) async throws {
-        let attempt = replayAttempt(replay)
-        let testCase = try makeReplay(
-            replay.reproduction,
-            settings: settings,
-            printingTo: attempt.issueContext,
-        )
-        try await attempt.run(consume testCase, property)
-    }
-
-    private func replayAttempt(_ replay: ReplayRequest) -> PropertyAttempt {
-        PropertyAttempt(
-            scope: scope,
-            origin: replay.origin,
-            phase: .replaying(
-                reproduction: replay.reproduction,
-                failureExpected: replay.failureExpected,
-            ),
-        )
+        return PropertyAttempt(scope: scope, origin: failure.origin, phase: .replaying(report))
     }
 }
 
 private struct PropertyAttempt {
-    enum Phase {
-        case exploring
-        case replaying(reproduction: String, failureExpected: Bool)
-    }
+    typealias Phase = _HegelIssueContext.Phase
 
     var scope: _HegelScope
     var issueContext: _HegelIssueContext
@@ -342,15 +344,8 @@ private struct PropertyAttempt {
         origin: String,
         phase: Phase,
     ) {
-        let issuePhase: _HegelIssueContext.Phase
-        switch phase {
-        case .exploring:
-            issuePhase = .exploring
-        case .replaying(let reproduction, _):
-            issuePhase = .replaying(reproduction: reproduction)
-        }
         let issueContext = _HegelIssueContext(
-            phase: issuePhase,
+            phase: phase,
             owner: scope.errorReporter,
             fallbackOrigin: origin,
         )
@@ -401,7 +396,6 @@ private struct PropertyAttempt {
         if let error = error as? CancellationError {
             throw error
         }
-        issueContext.finishPrintedOutput()
         switch phase {
         case .exploring:
             let status: TestStatus
@@ -419,15 +413,21 @@ private struct PropertyAttempt {
             }
             try testCase.complete(status)
 
-        case .replaying(_, let failureExpected):
+        case .replaying:
             if let control = error as? TestControl {
                 switch control {
                 case .invalid:
                     try testCase.complete(.invalid)
-                    throw HegelError("The reproduced test case was rejected.")
+                    throw ReplayMiss(
+                        reason:
+                            "The failure's replay was rejected, so the property may be nondeterministic."
+                    )
                 case .overrun:
                     try testCase.complete(.overrun)
-                    throw HegelError("The reproduction no longer matches the property's draws.")
+                    throw ReplayMiss(
+                        reason:
+                            "The failure's replay drew differently, so the property may be nondeterministic."
+                    )
                 }
             }
             if let error {
@@ -448,9 +448,19 @@ private struct PropertyAttempt {
                 return
             }
             try testCase.complete(.valid)
-            guard !failureExpected else {
-                throw HegelError("The minimal counterexample no longer failed during replay.")
-            }
+            throw ReplayMiss(
+                reason:
+                    "The failure did not recur when replayed, so the property may be nondeterministic."
+            )
+        }
+    }
+
+    /// Records a failure no replay recorded, from what the run kept of it.
+    func report(_ failure: RunFailure, missedBecause reason: String) {
+        let diagnostic = failure.diagnostic ?? "It failed at \(failure.origin)."
+        let error = HegelError("\(reason)\n\(diagnostic)")
+        _HegelScope.$current.withValue(scope) {
+            scope.errorReporter?(error)
         }
     }
 
@@ -488,13 +498,9 @@ private func summaryLine(_ message: String) -> String {
     return "\(lines[0]) …"
 }
 
-/// Starts a replay that records what it prints in `issueContext`, which must
-/// outlive the test case: the attempt running it holds the context.
-func makeReplay(
-    _ reproduction: String,
-    settings: borrowing CSettings,
-    printingTo issueContext: _HegelIssueContext,
-) throws -> TestCase {
+/// Starts a single replay of a failure the run reported, whose output the
+/// run's report already holds.
+func makeReplay(_ reproduction: String, settings: borrowing CSettings) throws -> TestCase {
     let context = try Context()
     var handle: OpaquePointer?
     try reproduction.withHegelString { reproduction in
@@ -503,8 +509,8 @@ func makeReplay(
                 context.handle,
                 settings.handle,
                 reproduction,
-                recordPrintedLine,
-                Unmanaged.passUnretained(issueContext).toOpaque(),
+                nil,
+                nil,
                 &handle,
             )
         )
@@ -518,11 +524,4 @@ func makeReplay(
         _ = unsafe hegel_test_case_free(context.handle, handle)
         throw error
     }
-}
-
-private let recordPrintedLine: hegel_output_callback_t = { issueContext, line, count in
-    guard let issueContext = unsafe issueContext else { return }
-    let context = unsafe Unmanaged<_HegelIssueContext>.fromOpaque(issueContext)
-        .takeUnretainedValue()
-    context.recordPrintedLine(unsafe String(hegel_string_t(data: line, len: count)))
 }

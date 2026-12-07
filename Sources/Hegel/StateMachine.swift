@@ -252,9 +252,8 @@ extension TestCase {
     }
 
     /// Runs a rule or invariant body with a block handle, freeing it as soon
-    /// as the body ends: a block's lines become final, and reach the report,
-    /// only once no handle can write to them, so the lines that close the
-    /// step must follow the free.
+    /// as the body ends: a block's lines become final, and a verbose run
+    /// streams them, only once no handle can write to them.
     private func inBlock(_ body: (borrowing TestCase) async throws -> Void) async throws {
         let block = try block()
         try await body(block)

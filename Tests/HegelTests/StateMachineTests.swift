@@ -190,6 +190,59 @@ struct StateMachineTests {
         }
     }
 
+    @Suite
+    struct ExpectationTests {
+        private static let capturedComments = Mutex<[Comment]?>(nil)
+
+        @Test(
+            .compactMapIssues { issue in
+                let reproduction = issue.comments.last?.rawValue.hasPrefix("Hegel reproduction: ")
+                guard reproduction == true else {
+                    return issue
+                }
+                ExpectationTests.capturedComments.withLock { $0 = issue.comments }
+                return nil
+            },
+            .hegel(reportSettings(testCases: 200)),
+        )
+        func `reports the whole step an expectation failed in`() async throws {
+            Self.capturedComments.withLock { $0 = nil }
+
+            try await property { tc in
+                try await tc.run(Machine())
+            }
+
+            // The expectation fails before its step ends, yet the report has
+            // the step's draws and the lines that close it.
+            let comments = try #require(Self.capturedComments.withLock { $0 })
+            #expect(
+                comments.first == """
+                    Step 1: increment {
+                      let amount1 = 1
+                    }
+                    Step 2: increment {
+                      let amount1 = 1
+                    }
+                    Step 3: increment {
+                      let amount1 = 1
+                    }
+                    Rule increment failed:
+                    """
+            )
+        }
+
+        private struct Machine: StateMachine {
+            var steps = 0
+
+            static var rules: Rules {
+                rule("increment") { machine, tc in
+                    machine.steps += try tc.draw(.integers(in: 1...1), named: "amount")
+                    #expect(machine.steps < 3)
+                }
+            }
+        }
+    }
+
     #if HegelMacros
     @Test(.hegel(searchSettings()))
     func `macro derives state-machine descriptors`() async throws {

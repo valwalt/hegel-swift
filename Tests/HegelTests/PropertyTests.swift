@@ -158,35 +158,29 @@ struct PropertyTests {
     }
 
     @Test(.hegel.reproducing(minimalIntegerReproduction))
-    func `replays an example configured by the trait`() throws {
-        try property { tc in
+    func `reports a reproduction that no longer fails`() {
+        func reproductionError(_ property: (borrowing TestCase) throws -> Void) -> String? {
+            let error = #expect(throws: HegelError.self) {
+                try Hegel.property(property)
+            }
+            return error?.description
+        }
+
+        let passing = reproductionError { tc in
             let value = try tc.draw(.integers(in: 0...100))
             #expect(value == 5)
         }
-    }
-
-    @Test(.hegel.reproducing(minimalIntegerReproduction))
-    func `reports a rejected replay`() {
-        let error = #expect(throws: HegelError.self) {
-            try property { tc in
-                try tc.assume(false)
-            }
+        let rejecting = reproductionError { tc in
+            try tc.assume(false)
         }
-        #expect(error?.description == "The reproduced test case was rejected.")
-    }
-
-    @Test(.hegel.reproducing(minimalIntegerReproduction))
-    func `reports replay draw mismatches`() {
-        let error = #expect(throws: HegelError.self) {
-            try property { tc in
-                _ = try tc.draw(.integers(in: 0...100))
-                _ = try tc.draw(.integers(in: 0...100))
-            }
+        let diverging = reproductionError { tc in
+            _ = try tc.draw(.integers(in: 0...100))
+            _ = try tc.draw(.integers(in: 0...100))
+            throw BoundaryFailure(value: 0)
         }
-        #expect(
-            error?.description
-                == "The reproduction no longer matches the property's draws."
-        )
+        for description in [passing, rejecting, diverging] {
+            #expect(description?.hasPrefix("The reproduction did not fail.") == true)
+        }
     }
 
     @Test(.hegel.reproducing("not-a-reproduction"))
@@ -262,46 +256,91 @@ struct PropertyTests {
         }
     }
 
+    @Suite
+    struct NondeterminismTests {
+        private struct Flake: Error {}
+
+        private static let calls = Mutex(0)
+        private static let capturedIssue = Mutex<Issue?>(nil)
+
+        @Test(
+            .compactMapIssues { issue in
+                guard issue.error is HegelError else {
+                    return issue
+                }
+                NondeterminismTests.capturedIssue.withLock { $0 = issue }
+                return nil
+            },
+            .hegel(reportSettings(testCases: 100)),
+        )
+        func `reports a failure its replay misses from the run's report`() throws {
+            Self.calls.withLock { $0 = 0 }
+            Self.capturedIssue.withLock { $0 = nil }
+
+            try property { tc in
+                let value = try tc.draw(.integers(in: 0...100))
+                // Failing on every third call only, the property may pass
+                // the replay that records its issues.
+                let call = Self.calls.withLock { calls in
+                    calls += 1
+                    return calls
+                }
+                guard value <= 10 || !call.isMultiple(of: 3) else {
+                    throw Flake()
+                }
+            }
+
+            let issue = try #require(Self.capturedIssue.withLock { $0 })
+            let description = try #require((issue.error as? HegelError)?.description)
+            #expect(description.hasPrefix("The failure did not recur when replayed"))
+            #expect(description.contains("Flake()"))
+            let comments = issue.comments.map(\.rawValue)
+            #expect(comments.first?.hasPrefix("let draw1 = ") == true)
+            #expect(comments.contains { $0.hasPrefix("note: nondeterministic failure") })
+            #expect(comments.last?.hasPrefix("Hegel reproduction: ") == true)
+        }
+    }
+
     @Suite(.serialized)
     struct ReportTests {
         private struct Failure: Error {}
 
         private static let capturedComments = Mutex<[[Comment]]>([])
 
+        /// Captures the issues of failing properties: those annotated with a
+        /// reproduction, and the boundary failures of a reproduced property.
         private static func capture(_ issue: Issue) -> Issue? {
-            guard issue.comments.last?.rawValue.hasPrefix("Hegel reproduction: ") == true else {
+            let reproduction = issue.comments.last?.rawValue.hasPrefix("Hegel reproduction: ")
+            guard reproduction == true || issue.error is BoundaryFailure else {
                 return issue
             }
             capturedComments.withLock { $0.append(issue.comments) }
             return nil
         }
 
-        /// What each captured issue says the replay printed.
+        /// What each captured issue says the failing test case printed.
         private static var printedOutputs: [String] {
             capturedComments.withLock { comments in
                 comments.map { $0.dropLast().map(\.rawValue).joined(separator: "\n") }
             }
         }
 
-        @Test(.compactMapIssues(capture), .hegel.reproducing(minimalIntegerReproduction))
-        func `annotates an expectation with what the replay printed before it`() throws {
+        @Test(.compactMapIssues(capture), .hegel(reportSettings()))
+        func `annotates an expectation with everything the failing test case printed`() throws {
             Self.capturedComments.withLock { $0 = [] }
 
             try property { tc in
                 let value = try tc.draw(.integers(in: 0...100))
-                tc.note("checking \(value)")
                 #expect(value < 5)
+                tc.note("checked \(value)")
             }
 
-            #expect(
-                Self.capturedComments.withLock { $0 } == [
-                    ["let draw1 = 5\nchecking 5"] + minimalIntegerComment
-                ]
-            )
+            // The run's report, unlike the replay, has seen the whole test case.
+            #expect(Self.printedOutputs == ["let draw1 = 5\nchecked 5"])
         }
 
         @Test(.compactMapIssues(capture), .hegel.reproducing(minimalIntegerReproduction))
-        func `annotates a thrown error with everything the replay printed`() throws {
+        func `annotates a reproduced failure without its reproduction`() throws {
             Self.capturedComments.withLock { $0 = [] }
 
             try property { tc in
@@ -312,11 +351,7 @@ struct PropertyTests {
                 }
             }
 
-            #expect(
-                Self.capturedComments.withLock { $0 } == [
-                    ["let value1 = 5\nchecking 5"] + minimalIntegerComment
-                ]
-            )
+            #expect(Self.capturedComments.withLock { $0 } == [["let value1 = 5\nchecking 5"]])
         }
 
         @Test(.compactMapIssues(capture), .hegel(reportSettings()))
