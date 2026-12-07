@@ -63,7 +63,7 @@ extension Generator {
     }
 
     /// Generates one of the type's cases.
-    public static func cases<Output: CaseIterable>(_: Output.Type = Output.self) -> Self
+    public static func cases<Output: CaseIterable>(of _: Output.Type) -> Self
     where Self == Generators.Sampled<Output>, Output.AllCases: BidirectionalCollection {
         .sampled(from: Output.allCases)
     }

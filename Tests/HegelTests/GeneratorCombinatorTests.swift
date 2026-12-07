@@ -206,7 +206,7 @@ struct GeneratorCombinatorTests {
     func `generates every CaseIterable case exactly once`() throws {
         let allCases = Set(Direction.allCases)
         let generator: some Generator<Set<Direction>> = .sets(
-            of: .cases(),
+            of: .cases(of: Direction.self),
             size: allCases.count,
         )
 
