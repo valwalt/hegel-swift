@@ -6,7 +6,7 @@ import Testing
 struct CollectionGeneratorTests {
     @Test(.hegel(generationSettings(testCases: 50)))
     func `variable-sized generators honor lower bounds`() throws {
-        let keys = Gen.sampled(from: 0..<20)
+        let keys: some Generator<Int> = .sampled(from: 0..<20)
 
         try property { tc in
             let bytes = try tc.draw(.bytes(size: 11...))
@@ -50,13 +50,9 @@ struct CollectionGeneratorTests {
 
     @Test(.hegel(generationSettings()))
     func `fixed product generators preserve their element domains`() throws {
-        let tuple = Gen<(UInt8, String)>.tuple(
-            Gen.integers(UInt8.self, in: 200...255),
-            .strings(size: ...8),
-        )
-        let inlineArray = Gen<[4 of UInt8]>.inlineArrays(
-            of: .integers(in: 200...255)
-        )
+        let byte: some Generator<UInt8> = .integers(in: 200...255)
+        let tuple: some Generator<(UInt8, String)> = .tuple(byte, .strings(size: ...8))
+        let inlineArray: some Generator<[4 of UInt8]> = .inlineArrays(of: byte)
 
         try property { tc in
             let (integer, string) = try tc.draw(tuple)
@@ -70,7 +66,7 @@ struct CollectionGeneratorTests {
 
     @Test(.hegel(generationSettings()))
     func `unordered collections use each finite-domain value at most once`() throws {
-        let keys = Gen.sampled(from: [1, 1, 2, 3])
+        let keys: some Generator<Int> = .sampled(from: [1, 1, 2, 3])
 
         try property { tc in
             let set = try tc.draw(.sets(of: keys, size: 3..<9))
@@ -97,7 +93,7 @@ struct CollectionGeneratorTests {
             let set = try tc.draw(.sets(of: .booleans(probability: 1), size: 1))
             let dictionary = try tc.draw(
                 .dictionaries(
-                    keys: Gen.constant(42).optional(probabilityOfSome: 0),
+                    keys: .constant(42).optional(probabilityOfSome: 0),
                     values: .booleans,
                     size: 1,
                 )
@@ -111,8 +107,8 @@ struct CollectionGeneratorTests {
     @Test(.hegel(generationSettings()))
     func `unordered collections evaluate composed filters when drawing`() throws {
         var evaluations = 0
-        let keys = Gen.oneOf(
-            Gen.constant(42)
+        let keys: some Generator<Int?> = .oneOf(
+            .constant(42)
                 .filter { _ in
                     evaluations += 1
                     return true
@@ -135,7 +131,7 @@ struct CollectionGeneratorTests {
     @Test(.hegel(generationSettings()))
     func `does not draw values for rejected dictionary keys`() throws {
         let valueDraws = Mutex(0)
-        let values = Gen.integers.map { value in
+        let values: some Generator<Int> = .integers.map { value in
             valueDraws.withLock { $0 += 1 }
             return value
         }

@@ -1,35 +1,44 @@
 import CHegel
 
-extension Gen {
+extension Generator {
     /// Generates recursively defined values from distinct leaf and branch cases.
     ///
     /// Hegel chooses whether each subvalue is a leaf or a branch. Branches nest
     /// at most `maxDepth` levels, and an attempt that exceeds `maxLeaves` leaf
     /// values is discarded and retried with a smaller target.
-    public static func recursive(
+    ///
+    /// The subtree passed to `branch` is erased to give the recursive definition a finite type.
+    public static func recursive<Leaf: Generator, Branch: Generator>(
         maxDepth: Int = 32,
         maxLeaves: Int = 100,
-        branch: @escaping (Self) -> Self,
-        leaf: () -> Self,
-    ) -> Self {
+        branch: @escaping (AnyGenerator<Leaf.Value>) -> Branch,
+        leaf: () -> Leaf,
+    ) -> Self where Self == Generators.Recursive<Leaf, Branch> {
         precondition(maxDepth >= 0)
         precondition(maxLeaves >= 0)
-
-        let definition = RecursiveGeneratorDefinition(
-            leaf: leaf(),
-            branch: branch,
+        return .init(
+            definition: RecursiveGeneratorDefinition(leaf: leaf(), branch: branch),
+            maxDepth: maxDepth,
+            maxLeaves: maxLeaves,
         )
-        return .init(label: definition.label) { testCase in
-            let recursion = try testCase.recursion(
-                maxDepth: maxDepth,
-                maxLeaves: maxLeaves,
-            )
+    }
+}
+
+extension Generators {
+    public struct Recursive<Leaf: Generator, Branch: Generator>: Generator
+    where Leaf.Value == Branch.Value {
+        fileprivate var definition: RecursiveGeneratorDefinition<Leaf, Branch>
+        var maxDepth: Int
+        var maxLeaves: Int
+
+        public var label: GeneratorLabel { definition.label }
+
+        public func draw(in testCase: borrowing TestCase) throws -> Leaf.Value {
+            let recursion = try testCase.recursion(maxDepth: maxDepth, maxLeaves: maxLeaves)
             while true {
                 do {
-                    return
-                        try definition
-                        .subtree(recursion: recursion, depth: 0)
-                        .draw(testCase)
+                    // The root shares this generator's span and label, so it forwards.
+                    return try definition.subtree(recursion: recursion, depth: 0).draw(in: testCase)
                 } catch RecursionControl.leafBudgetExceeded {
                     try testCase.retry(recursion)
                 } catch RecursionControl.mispriced {
@@ -40,47 +49,36 @@ extension Gen {
     }
 }
 
-private final class RecursiveGeneratorDefinition<Value> {
+private final class RecursiveGeneratorDefinition<Leaf: Generator, Branch: Generator>
+where Leaf.Value == Branch.Value {
     var label: GeneratorLabel
-    var leaf: Gen<Value>
-    var branch: (Gen<Value>) -> Gen<Value>
+    var leaf: Leaf
+    var branch: (AnyGenerator<Leaf.Value>) -> Branch
 
-    init(
-        leaf: Gen<Value>,
-        branch: @escaping (Gen<Value>) -> Gen<Value>,
-    ) {
-        self.label = GeneratorLabel("hegel-swift.recursive", components: [leaf.label])
+    init(leaf: Leaf, branch: @escaping (AnyGenerator<Leaf.Value>) -> Branch) {
+        label = GeneratorLabel("hegel-swift.recursive", components: [leaf.label])
         self.leaf = leaf
         self.branch = branch
     }
 
-    func subtree(
-        recursion: RecursionHandle,
-        depth: UInt64,
-    ) -> Gen<Value> {
-        .init(label: label) { [self, recursion] testCase in
-            try testCase.withRecursiveSpan(label: label) {
-                let value: Value
-                if try testCase.shouldBranch(recursion, depth: depth) {
-                    value = try branch(
-                        subtree(recursion: recursion, depth: depth + 1)
-                    ).draw(testCase)
-                } else {
-                    try testCase.countLeaf(recursion)
-                    value = try leaf.draw(testCase)
-                }
-
-                guard depth == 0 else {
-                    return value
-                }
-                try testCase.finish(recursion)
-                return value
+    func subtree(recursion: RecursionHandle, depth: UInt64) -> AnyGenerator<Leaf.Value> {
+        AnyGenerator(label: label) { [self, recursion] testCase in
+            let value: Leaf.Value
+            if try testCase.shouldBranch(recursion, depth: depth) {
+                value = try testCase.draw(branch(subtree(recursion: recursion, depth: depth + 1)))
+            } else {
+                try testCase.countLeaf(recursion)
+                value = try testCase.draw(leaf)
             }
+            guard depth == 0 else { return value }
+            try testCase.finish(recursion)
+            return value
         }
     }
 }
 
-private enum RecursionControl: Error {
+/// Unwinds an abandoned recursive draw. libhegel discards the attempt's open spans.
+enum RecursionControl: Error {
     case leafBudgetExceeded
     case mispriced
 }
@@ -168,31 +166,5 @@ extension TestCase {
             throw RecursionControl.mispriced
         }
         try checkDraw(result)
-    }
-
-    fileprivate func withRecursiveSpan<Result>(
-        label: GeneratorLabel,
-        _ body: () throws -> Result,
-    ) throws -> Result {
-        try checkDraw(
-            unsafe hegel_start_span(
-                context.handle,
-                handle,
-                label.rawValue,
-            )
-        )
-        do {
-            let result = try body()
-            try checkDraw(
-                unsafe hegel_stop_span(context.handle, handle, false)
-            )
-            return result
-        } catch let control as RecursionControl {
-            // Hegel discards the open recursive spans as part of retrying.
-            throw control
-        } catch {
-            _ = unsafe hegel_stop_span(context.handle, handle, false)
-            throw error
-        }
     }
 }

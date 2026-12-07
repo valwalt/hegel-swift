@@ -9,7 +9,7 @@ struct ScalarGeneratorTests {
             let closed = try tc.draw(.integers(in: -128 ... -100))
             let halfOpen = try tc.draw(.integers(in: -10..<10))
             let unsigned = try tc.draw(
-                .integers(UInt64.self, in: (UInt64.max - 100)...UInt64.max)
+                .integers(in: (UInt64.max - 100)...UInt64.max)
             )
 
             #expect((-128 ... -100).contains(closed))
@@ -34,10 +34,10 @@ struct ScalarGeneratorTests {
     @Test(.hegel(generationSettings(testCases: 50)))
     func `floating-point generators honor range endpoints`() throws {
         try property { tc in
-            let float = try tc.draw(.floats(in: -10..<10))
-            let double = try tc.draw(.doubles(in: -10..<10))
-            let upperBoundedFloat = try tc.draw(.floats(in: ...10))
-            let exclusiveUpperDouble = try tc.draw(.doubles(in: ..<10))
+            let float = try tc.draw(.floats(in: Float(-10)..<10))
+            let double = try tc.draw(.floats(in: -10..<10))
+            let upperBoundedFloat = try tc.draw(.floats(in: ...Float(10)))
+            let exclusiveUpperDouble = try tc.draw(.floats(in: ..<10))
 
             #expect((-10..<10).contains(float))
             #expect((-10..<10).contains(double))

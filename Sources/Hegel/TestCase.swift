@@ -31,8 +31,13 @@ public struct TestCase: ~Copyable {
     }
 
     /// Draws a value from a generator.
-    public func draw<Value>(_ generator: Gen<Value>) throws -> Value {
-        try generator.draw(self)
+    ///
+    /// The draw's choices are grouped in a span labelled with the generator's
+    /// label, so the shrinker can treat them as a unit.
+    public func draw<Value>(_ generator: some Generator<Value>) throws -> Value {
+        try withSpan(label: generator.label) {
+            try generator.draw(in: self)
+        }
     }
 
     /// Rejects the current draw when a property precondition is false.
@@ -162,58 +167,25 @@ public struct TestCase: ~Copyable {
         return value
     }
 
-    func float(
-        minimum: Float,
-        maximum: Float,
-        allowingNaN: Bool,
-        allowingInfinity: Bool,
-        allowingSubnormal: Bool,
-        excludingMinimum: Bool = false,
-        excludingMaximum: Bool = false,
-    ) throws -> Float {
+    func float<Value: BinaryFloatingPoint>(_ options: FloatingPointOptions<Value>) throws -> Value {
         var value = 0.0
         let result = unsafe hegel_generate_float(
             context.handle,
             handle,
-            32,
-            Double(minimum),
-            Double(maximum),
-            allowingNaN,
-            allowingInfinity,
-            excludingMinimum,
-            excludingMaximum,
-            Double(allowingSubnormal ? Float.leastNonzeroMagnitude : Float.leastNormalMagnitude),
+            options.width,
+            Double(options.minimum),
+            Double(options.maximum),
+            options.allowingNaN,
+            options.allowingInfinity,
+            options.excludingMinimum,
+            options.excludingMaximum,
+            Double(
+                options.allowingSubnormal ? Value.leastNonzeroMagnitude : Value.leastNormalMagnitude
+            ),
             &value,
         )
         try checkDraw(result)
-        return Float(value)
-    }
-
-    func float(
-        minimum: Double,
-        maximum: Double,
-        allowingNaN: Bool,
-        allowingInfinity: Bool,
-        allowingSubnormal: Bool,
-        excludingMinimum: Bool = false,
-        excludingMaximum: Bool = false,
-    ) throws -> Double {
-        var value = 0.0
-        let result = unsafe hegel_generate_float(
-            context.handle,
-            handle,
-            64,
-            minimum,
-            maximum,
-            allowingNaN,
-            allowingInfinity,
-            excludingMinimum,
-            excludingMaximum,
-            allowingSubnormal ? Double.leastNonzeroMagnitude : Double.leastNormalMagnitude,
-            &value,
-        )
-        try checkDraw(result)
-        return value
+        return Value(value)
     }
 
     func bytes(size: ClosedRange<Int>) throws -> [UInt8] {
@@ -256,82 +228,49 @@ public struct TestCase: ~Copyable {
     }
 
     func filtered<Value>(
-        _ generator: Gen<Value>,
-        label: GeneratorLabel,
+        _ generator: some Generator<Value>,
         by predicate: (Value) throws -> Bool,
     ) throws -> Value {
         for _ in 0..<3 {
-            try checkDraw(
-                unsafe hegel_start_span(
-                    context.handle,
-                    handle,
-                    label.rawValue,
-                )
-            )
+            try startSpan(label: filterAttemptLabel)
             let value: Value
             let accepted: Bool
             do {
-                value = try generator.draw(self)
+                value = try draw(generator)
                 accepted = try predicate(value)
             } catch {
-                _ = unsafe hegel_stop_span(context.handle, handle, false)
-                throw error
+                try abandonSpan(after: error)
             }
-            guard accepted else {
-                try checkDraw(
-                    unsafe hegel_stop_span(context.handle, handle, true)
-                )
-                continue
+            // A rejected attempt is discarded so the shrinker can remove its choices.
+            try stopSpan(discard: !accepted)
+            if accepted {
+                return value
             }
-            try checkDraw(
-                unsafe hegel_stop_span(context.handle, handle, false)
-            )
-            return value
         }
         throw TestControl.invalid
     }
 
     func array<Element>(
-        of element: Gen<Element>,
+        of element: some Generator<Element>,
         size: ValidatedSizeBounds,
-        label: GeneratorLabel,
     ) throws -> [Element] {
-        let elementLabel = GeneratorLabel("hegel-swift.arrayElement", components: [element.label])
-        return unsafe try withCollection(
-            label: label.rawValue,
-            size: size,
-        ) { collection in
+        unsafe try withCollection(size: size) { collection in
             var elements: [Element] = []
             while unsafe try collectionHasMore(collection) {
-                let value = try withSpan(
-                    label: elementLabel
-                ) {
-                    try element.draw(self)
-                }
-                elements.append(value)
+                elements.append(try draw(element))
             }
             return elements
         }
     }
 
     func set<Element>(
-        of element: Gen<Element>,
+        of element: some Generator<Element>,
         size: ValidatedSizeBounds,
-        label: GeneratorLabel,
     ) throws -> Set<Element> {
-        let elementLabel = GeneratorLabel("hegel-swift.setElement", components: [element.label])
-        return unsafe try withCollection(
-            label: label.rawValue,
-            size: size,
-        ) { collection in
+        unsafe try withCollection(size: size) { collection in
             var values: Set<Element> = []
             while unsafe try collectionHasMore(collection) {
-                let candidate = try withSpan(
-                    label: elementLabel
-                ) {
-                    try element.draw(self)
-                }
-                guard values.insert(candidate).inserted else {
+                guard values.insert(try draw(element)).inserted else {
                     unsafe try reject(collection)
                     continue
                 }
@@ -341,86 +280,58 @@ public struct TestCase: ~Copyable {
     }
 
     func dictionary<Key, Value>(
-        keys: Gen<Key>,
-        values: Gen<Value>,
+        keys: some Generator<Key>,
+        values: some Generator<Value>,
         size: ValidatedSizeBounds,
-        label: GeneratorLabel,
     ) throws -> [Key: Value] {
-        let entryLabel = GeneratorLabel(
-            "hegel-swift.dictionaryEntry",
-            components: [keys.label, values.label],
-        )
-        return unsafe try withCollection(
-            label: label.rawValue,
-            size: size,
-        ) { collection in
+        unsafe try withCollection(size: size) { collection in
             var dictionary: [Key: Value] = [:]
             while unsafe try collectionHasMore(collection) {
-                try checkDraw(
-                    unsafe hegel_start_span(
-                        context.handle,
-                        handle,
-                        entryLabel.rawValue,
-                    )
-                )
-                let key: Key
-                do {
-                    key = try keys.draw(self)
-                } catch {
-                    _ = unsafe hegel_stop_span(context.handle, handle, false)
-                    throw error
-                }
+                let key = try draw(keys)
                 guard dictionary.index(forKey: key) == nil else {
-                    do {
-                        unsafe try reject(collection)
-                    } catch {
-                        _ = unsafe hegel_stop_span(context.handle, handle, false)
-                        throw error
-                    }
-                    try checkDraw(
-                        unsafe hegel_stop_span(context.handle, handle, true)
-                    )
+                    unsafe try reject(collection)
                     continue
                 }
-                do {
-                    dictionary[key] = try values.draw(self)
-                } catch {
-                    _ = unsafe hegel_stop_span(context.handle, handle, false)
-                    throw error
-                }
-                try checkDraw(
-                    unsafe hegel_stop_span(context.handle, handle, false)
-                )
+                dictionary[key] = try draw(values)
             }
             return dictionary
         }
     }
 
-    func withSpan<Result>(
+    private func withSpan<Result>(
         label: GeneratorLabel,
         _ body: () throws -> Result,
     ) throws -> Result {
-        try withSpan(label: label.rawValue, body)
-    }
-
-    func withSpan<Result>(
-        label: UInt64,
-        _ body: () throws -> Result,
-    ) throws -> Result {
-        try checkDraw(
-            unsafe hegel_start_span(context.handle, handle, label)
-        )
+        try startSpan(label: label)
         let result: Result
         do {
             result = try body()
         } catch {
-            _ = unsafe hegel_stop_span(context.handle, handle, false)
-            throw error
+            try abandonSpan(after: error)
         }
-        try checkDraw(
-            unsafe hegel_stop_span(context.handle, handle, false)
-        )
+        try stopSpan(discard: false)
         return result
+    }
+
+    private func startSpan(label: GeneratorLabel) throws {
+        try checkDraw(
+            unsafe hegel_start_span(context.handle, handle, label.rawValue)
+        )
+    }
+
+    private func stopSpan(discard: Bool) throws {
+        try checkDraw(
+            unsafe hegel_stop_span(context.handle, handle, discard)
+        )
+    }
+
+    /// Closes the innermost span while `error` unwinds through it, then rethrows.
+    private func abandonSpan(after error: any Error) throws -> Never {
+        // Retrying a recursion discards every span opened since the recursion began.
+        if !(error is RecursionControl) {
+            _ = unsafe hegel_stop_span(context.handle, handle, false)
+        }
+        throw error
     }
 
     func checkDraw(_ result: hegel_result_t) throws {
@@ -463,29 +374,26 @@ public struct TestCase: ~Copyable {
     }
 
     private func withCollection<Result>(
-        label: UInt64,
         size: ValidatedSizeBounds,
         _ body: (OpaquePointer) throws -> Result,
     ) throws -> Result {
-        try withSpan(label: label) {
-            var collection: OpaquePointer?
-            try checkDraw(
-                unsafe hegel_new_collection(
-                    context.handle,
-                    handle,
-                    UInt64(size.minimum),
-                    size.cMaximum,
-                    &collection,
-                )
+        var collection: OpaquePointer?
+        try checkDraw(
+            unsafe hegel_new_collection(
+                context.handle,
+                handle,
+                UInt64(size.minimum),
+                size.cMaximum,
+                &collection,
             )
-            guard let collection = unsafe collection else {
-                throw HegelError("Hegel returned an empty collection handle.")
-            }
-            defer {
-                _ = unsafe hegel_collection_free(context.handle, collection)
-            }
-            return unsafe try body(collection)
+        )
+        guard let collection = unsafe collection else {
+            throw HegelError("Hegel returned an empty collection handle.")
         }
+        defer {
+            _ = unsafe hegel_collection_free(context.handle, collection)
+        }
+        return unsafe try body(collection)
     }
 
     private func collectionHasMore(_ collection: OpaquePointer) throws -> Bool {
@@ -512,6 +420,8 @@ public struct TestCase: ~Copyable {
         )
     }
 }
+
+private let filterAttemptLabel = GeneratorLabel("hegel-swift.filter.attempt")
 
 private func integerBytes<Integer: FixedWidthInteger>(_ value: Integer) -> [UInt8] {
     precondition(Integer.bitWidth.isMultiple(of: 8))

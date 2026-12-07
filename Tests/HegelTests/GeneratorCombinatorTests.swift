@@ -5,6 +5,14 @@ import Testing
 
 private struct FilterFailure: Error {}
 
+private struct OffsetGenerator: Generator {
+    var offset: Int
+
+    func draw(in testCase: borrowing TestCase) throws -> Int {
+        try testCase.draw(.integers(in: 1...5)) + offset
+    }
+}
+
 private struct SampleFailure: Error {
     var value: Int
 }
@@ -56,8 +64,35 @@ struct GeneratorCombinatorTests {
     }
 
     @Test(.hegel(generationSettings()))
+    func `custom conformers compose with built-in generators`() throws {
+        let generator = OffsetGenerator(offset: 100).map { $0 * 2 }
+        try property { tc in
+            let values = try tc.draw(.arrays(of: generator, size: 3))
+            #expect(values.count == 3)
+            #expect(values.allSatisfy { (202...210).contains($0) && $0.isMultiple(of: 2) })
+        }
+    }
+
+    @Test(.hegel(generationSettings()))
+    func `type erasure forwards identity and source draws`() throws {
+        var draws = 0
+        let source: some Generator<Int> = .constant(42).map { value in
+            draws += 1
+            return value
+        }
+        let erased = source.eraseToAnyGenerator()
+        #expect(erased.label == source.label)
+        try property { tc in
+            draws = 0
+            let value = try tc.draw(erased)
+            #expect(value == 42)
+            #expect(draws == 1)
+        }
+    }
+
+    @Test(.hegel(generationSettings()))
     func `maps filtered enumerable values`() throws {
-        let generator = Gen.sampled(from: 0...10)
+        let generator: some Generator<Int> = .sampled(from: 0...10)
             .filter { $0.isMultiple(of: 2) }
             .map { $0 * 2 }
 
@@ -70,7 +105,7 @@ struct GeneratorCombinatorTests {
 
     @Test(.hegel(generationSettings()))
     func `flatMap can depend on an earlier draw`() throws {
-        let generator = Gen.integers(in: 20...22)
+        let generator: some Generator<(Int, Int)> = .integers(in: 20...22)
             .flatMap { value in
                 .constant((value, value + 1))
             }
@@ -83,9 +118,10 @@ struct GeneratorCombinatorTests {
 
     @Test(.hegel(generationSettings(testCases: 10)))
     func `oneOf ignores absent generators`() throws {
-        let generator = Gen.oneOf(
-            Gen.sampledIfPresent(from: [Int]()),
-            Gen.sampledIfPresent(from: [42]),
+        let generator: some Generator<Int> = .oneOf(
+            .sampledIfPresent(from: [Int]()),
+            .sampledIfPresent(from: [42]),
+            .constant(42),
             nil,
         )
 
@@ -97,8 +133,8 @@ struct GeneratorCombinatorTests {
 
     @Test
     func `recognizes empty samples in every ordering mode`() {
-        let ordered = Gen<Int>.sampledIfPresent(from: [Int]())
-        let sorted = Gen<Int>.sampledIfPresent(
+        let ordered: Generators.Sampled<Int>? = .sampledIfPresent(from: [Int]())
+        let sorted: Generators.Sampled<Int>? = .sampledIfPresent(
             from: AnyCollection<Int>([]),
             sortedBy: <,
         )
@@ -109,7 +145,7 @@ struct GeneratorCombinatorTests {
 
     @Test(.hegel(generationSettings(testCases: 10)))
     func `optional honors deterministic probabilities`() throws {
-        let generator = Gen.constant(42)
+        let generator: some Generator<Int> = .constant(42)
 
         try property { tc in
             let none = try tc.draw(generator.optional(probabilityOfSome: 0))
@@ -121,7 +157,11 @@ struct GeneratorCombinatorTests {
 
     @Test(.hegel(generationSettings(testCases: 1)))
     func `filter retries the original generator`() throws {
-        for source in [Gen.constant(0), Gen { _ in 0 }] {
+        let sources: [AnyGenerator<Int>] = [
+            Generators.Constant.constant(0).eraseToAnyGenerator(),
+            Gen { _ in 0 }.eraseToAnyGenerator(),
+        ]
+        for source in sources {
             var draws = 0
             var attempts = 0
             let generator =
@@ -163,7 +203,7 @@ struct GeneratorCombinatorTests {
     @Test(.hegel(generationSettings(testCases: 10)))
     func `generates every CaseIterable case exactly once`() throws {
         let allCases = Set(Direction.allCases)
-        let generator = Gen<Set<Direction>>.sets(of: .cases, size: allCases.count)
+        let generator: some Generator<Set<Direction>> = .sets(of: .cases(), size: allCases.count)
 
         try property { tc in
             let cases = try tc.draw(generator)
@@ -173,14 +213,13 @@ struct GeneratorCombinatorTests {
 
     @Test(.hegel(generationSettings()))
     func `supports recursive generator definitions`() throws {
-        let recursive = Gen<Tree>.recursive(
+        let recursive: some Generator<Tree> = .recursive(
             maxDepth: 8,
             maxLeaves: 16,
         ) { tree in
-            Gen<(Tree, Tree)>.tuple(tree, tree)
-                .map { Tree.branch($0, $1) }
+            .tuple(tree, tree).map { Tree.branch($0, $1) }
         } leaf: {
-            Gen.integers(in: 10...20).map(Tree.leaf)
+            .integers(in: 10...20).map(Tree.leaf)
         }
 
         try property { tc in
@@ -252,9 +291,9 @@ struct GeneratorCombinatorTests {
 @Suite
 struct GeneratorLabelTests {
     @Test(.hegel(generationSettings()))
-    func `Swift label hashes agree with the engine`() throws {
+    func `labels forward names and combinations to the engine`() throws {
         try property { tc in
-            let name = try tc.draw(Gen<String>.strings)
+            let name = try tc.draw(.strings)
             try tc.assume(!name.utf8.contains(0))
             var expected: UInt64 = 0
             let result = name.withCString { name in
@@ -263,7 +302,7 @@ struct GeneratorLabelTests {
             try #require(result == HEGEL_OK)
             #expect(GeneratorLabel(name).rawValue == expected)
 
-            let values = try tc.draw(Gen.arrays(of: Gen<UInt64>.integers))
+            let values = try tc.draw(.arrays(of: .integers(UInt64.self)))
             let combined = values.withUnsafeBufferPointer { values in
                 unsafe hegel_label_combine(nil, values.baseAddress, values.count, &expected)
             }

@@ -15,7 +15,7 @@ struct SettingsTests {
 
         try property { tc in
             calls += 1
-            _ = try tc.draw(Gen<UInt64>.integers)
+            _ = try tc.draw(.integers(UInt64.self))
         }
 
         #expect(calls == 3)
@@ -45,10 +45,10 @@ struct SettingsTests {
         var second: [UInt64] = []
 
         try property { tc in
-            first.append(try tc.draw(.integers))
+            first.append(try tc.draw(.integers(UInt64.self)))
         }
         try property { tc in
-            second.append(try tc.draw(.integers))
+            second.append(try tc.draw(.integers(UInt64.self)))
         }
 
         #expect(first == second)
@@ -67,10 +67,10 @@ struct SettingsTests {
         var second: [UInt64] = []
 
         try property { tc in
-            first.append(try tc.draw(.integers))
+            first.append(try tc.draw(.integers(UInt64.self)))
         }
         try property { tc in
-            second.append(try tc.draw(.integers))
+            second.append(try tc.draw(.integers(UInt64.self)))
         }
 
         #expect(first == second)
@@ -83,8 +83,8 @@ struct InheritedSettingsTests {
     func `a test override preserves unrelated suite settings`() throws {
         var first: [UInt64] = []
         var second: [UInt64] = []
-        try property { first.append(try $0.draw(.integers)) }
-        try property { second.append(try $0.draw(.integers)) }
+        try property { first.append(try $0.draw(.integers(UInt64.self))) }
+        try property { second.append(try $0.draw(.integers(UInt64.self))) }
         #expect(first.count == 3)
         #expect(first == second)
     }
@@ -96,7 +96,7 @@ struct InheritedSettingsTests {
             var calls = 0
             try property { tc in
                 calls += 1
-                _ = try tc.draw(Gen<UInt64>.integers)
+                _ = try tc.draw(.integers(UInt64.self))
             }
             #expect(calls == 5)
         }
@@ -106,7 +106,7 @@ struct InheritedSettingsTests {
             var calls = 0
             try property { tc in
                 calls += 1
-                _ = try tc.draw(Gen<UInt64>.integers)
+                _ = try tc.draw(.integers(UInt64.self))
             }
             #expect(calls == 2)
         }

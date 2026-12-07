@@ -54,7 +54,35 @@ func reversingTwice() throws {
 
 The trait can also be inherited from a containing `@Suite`. Swift Testing parameterized tests are not supported; draw the arguments from the test case instead.
 
-`Gen` includes generators for numbers, strings, collections, and tuples. Compose them with `map`, `flatMap`, or a `Gen { testCase in ... }` closure. Use `recursive` for trees, with separate branch and leaf generators. Composed generators retain their component identities for shrinking. Custom `Gen` closures use their declaration site as their identity.
+Generators are values conforming to `Generator<Value>`. Factories for numbers, strings, collections, and tuples are static members of `Generator`, so they read as leading-dot expressions wherever a generator is expected. They return concrete types such as `Generators.Integers<Int>` and `Generators.Arrays<Element>`. Compose any generator with `map`, `flatMap`, `filter`, and `optional`, or use a `Gen { testCase in ... }` closure for an imperative recipe. Use `recursive` for trees, with separate branch and leaf generators.
+
+Give stored generators and helpers an opaque `some Generator<Value>` type, which keeps the concrete recipe without spelling it out:
+
+```swift
+func positiveIntegers() -> some Generator<Int> {
+    .integers(in: 1...100)
+}
+```
+
+Integer and floating-point literals in a range default to `Int` and `Double`. For other types, give the generator a contextual type, as in `let byte: some Generator<UInt8> = .integers(in: 200...255)`, or type one of the bounds, as in `.floats(in: Float(-1)...1)`. The full-range forms take the type explicitly: `.integers(UInt64.self)` and `.floats(Float.self)`. The bare `.integers` and `.floats` generate `Int` and `Double`.
+
+Custom types can conform directly. Every draw through `TestCase.draw` groups its choices for the shrinker under the generator's label, so draw component generators through the test case as well. The default label identifies the concrete type:
+
+```swift
+struct Coordinates: Generator {
+    var bounds: ClosedRange<Int>
+
+    func draw(in testCase: borrowing TestCase) throws -> (Int, Int) {
+        let x = try testCase.draw(.integers(in: bounds))
+        let y = try testCase.draw(.integers(in: bounds))
+        return (x, y)
+    }
+}
+```
+
+Composed generators combine their components' labels. Custom `Gen` closures use their declaration site as their identity, or an explicit `name`. A custom wrapper can supply a `GeneratorLabel` combined from its components' labels; labels only need to be stable within a test case.
+
+Use `AnyGenerator<Value>` or `.eraseToAnyGenerator()` when storage or a dynamic branch needs a single concrete type. Erasure forwards the source label and draws. `oneOf` accepts different conforming types directly; `recursive` passes an `AnyGenerator<Value>` to its branch closure so the recursive type stays finite.
 
 For stateful tests, `@StateMachine` collects methods marked with `@Rule` and `@Invariant`. Hegel generates and shrinks sequences of rules. Invariants run at the start and end of each sequence and at points selected by Hegel. See the [state-machine tests](Tests/HegelTests/StateMachineTests.swift) for examples.
 
