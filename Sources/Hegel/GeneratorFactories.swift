@@ -4,8 +4,7 @@
 //     try testCase.draw(.arrays(of: .integers(in: 0...10)))
 //
 // Integer and floating-point literals in a range default to `Int` and `Double`.
-// For another type, give the generator a contextual type
-// (`let bytes: some Generator<UInt8> = .integers(in: 200...255)`) or type one bound.
+// For another type, type one bound: `.integers(in: UInt8(200)...255)`.
 
 // MARK: - Simple recipes
 
