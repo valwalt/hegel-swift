@@ -5,8 +5,13 @@ extension Generators {
         var range: ClosedRange<Value>
         public var label: GeneratorLabel
 
-        public func draw(in testCase: borrowing TestCase) throws -> Value {
-            try testCase.integer(in: range)
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> Value {
+            let value = try testCase.integer(in: range)
+            printer.text(reflecting: value)
+            return value
         }
     }
 
@@ -14,8 +19,13 @@ extension Generators {
         var probability: Double
         public var label: GeneratorLabel
 
-        public func draw(in testCase: borrowing TestCase) throws -> Bool {
-            try testCase.boolean(probability: probability)
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> Bool {
+            let value = try testCase.boolean(probability: probability)
+            printer.text(reflecting: value)
+            return value
         }
     }
 
@@ -23,8 +33,21 @@ extension Generators {
         var options: FloatingPointOptions<Value>
         public var label: GeneratorLabel
 
-        public func draw(in testCase: borrowing TestCase) throws -> Value {
-            try testCase.float(options)
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> Value {
+            let value = try testCase.float(options)
+            // Spell non-finite values as the expressions that produce them.
+            let type = String(describing: Value.self)
+            if value.isNaN {
+                printer.text("\(type).nan")
+            } else if value.isInfinite {
+                printer.text(value < 0 ? "-\(type).infinity" : "\(type).infinity")
+            } else {
+                printer.text(reflecting: value)
+            }
+            return value
         }
     }
 }
@@ -75,8 +98,13 @@ extension Generators {
         var size: ValidatedSizeBounds
         public var label: GeneratorLabel
 
-        public func draw(in testCase: borrowing TestCase) throws -> [UInt8] {
-            try testCase.bytes(size: size)
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> [UInt8] {
+            let value = try testCase.bytes(size: size)
+            printer.text(reflecting: value)
+            return value
         }
     }
 
@@ -84,8 +112,13 @@ extension Generators {
         var specification: Result<StringGeneratorHandle, any Error>
         public var label: GeneratorLabel
 
-        public func draw(in testCase: borrowing TestCase) throws -> String {
-            try testCase.string(using: specification.get())
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> String {
+            let value = try testCase.string(using: specification.get())
+            printer.text(reflecting: value)
+            return value
         }
     }
 
@@ -93,11 +126,15 @@ extension Generators {
         var specification: Result<StringGeneratorHandle, any Error>
         public var label: GeneratorLabel
 
-        public func draw(in testCase: borrowing TestCase) throws -> Unicode.Scalar {
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> Unicode.Scalar {
             let string = try testCase.string(using: specification.get())
             guard let scalar = string.unicodeScalars.first else {
                 throw HegelError("Hegel generated an empty Unicode scalar.")
             }
+            printer.text(reflecting: scalar)
             return scalar
         }
     }

@@ -76,6 +76,8 @@ public struct Printer: ~Copyable {
     }
 
     deinit {
+        // Silent draws create discarding printers, so keep their end free.
+        guard let handle = unsafe handle else { return }
         _ = unsafe hegel_printer_free(nil, handle)
         _ = unsafe hegel_context_free(context)
     }
@@ -159,17 +161,18 @@ public struct Printer: ~Copyable {
     }
 
     /// Prints `open`, then the body with break points indented by `indent`,
-    /// then `close`. The indent defaults to the width of `open`, which aligns
-    /// broken lines just inside the delimiter.
-    public mutating func group(
+    /// then `close`, and returns the body's result. The indent defaults to the
+    /// width of `open`, which aligns broken lines just inside the delimiter.
+    public mutating func group<Result>(
         indent: Int? = nil,
         open: String,
         close: String,
-        _ body: (inout Printer) throws -> Void,
-    ) rethrows {
+        _ body: (inout Printer) throws -> Result,
+    ) rethrows -> Result {
         beginGroup(indent: indent ?? open.count, open: open)
-        try body(&self)
+        let result = try body(&self)
         endGroup(close: close)
+        return result
     }
 
     /// Prints items as a delimited, comma-separated sequence: on one line when

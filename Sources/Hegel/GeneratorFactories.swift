@@ -79,7 +79,7 @@ extension Generator {
     where Self == Generators.OneOf<Output> {
         precondition(!generators.isEmpty)
         return .init(
-            generators: generators,
+            generators: generators.map { AnyGenerator($0) },
             label: GeneratorLabel("hegel-swift.oneOf", components: generators.map(\.label)),
         )
     }

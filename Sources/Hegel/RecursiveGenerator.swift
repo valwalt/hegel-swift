@@ -33,16 +33,28 @@ extension Generators {
 
         public var label: GeneratorLabel { definition.label }
 
-        public func draw(in testCase: borrowing TestCase) throws -> Leaf.Value {
+        /// Draws a value, printing each leaf and branch through its generator,
+        /// and nothing for an abandoned attempt.
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> Leaf.Value {
             let recursion = try testCase.recursion(maxDepth: maxDepth, maxLeaves: maxLeaves)
             while true {
-                do {
-                    // The root shares this generator's span and label, so it forwards.
-                    return try definition.subtree(recursion: recursion, depth: 0).draw(in: testCase)
-                } catch RecursionControl.leafBudgetExceeded {
-                    try testCase.retry(recursion)
-                } catch RecursionControl.mispriced {
-                    continue
+                let value = try printer.speculating { printer -> Leaf.Value? in
+                    do {
+                        // The root shares this generator's span and label, so it forwards.
+                        return try definition.subtree(recursion: recursion, depth: 0)
+                            .draw(in: testCase, printingTo: &printer)
+                    } catch RecursionControl.leafBudgetExceeded {
+                        try testCase.retry(recursion)
+                        return nil
+                    } catch RecursionControl.mispriced {
+                        return nil
+                    }
+                }
+                if let value {
+                    return value
                 }
             }
         }
@@ -62,13 +74,14 @@ where Leaf.Value == Branch.Value {
     }
 
     func subtree(recursion: RecursionHandle, depth: UInt64) -> AnyGenerator<Leaf.Value> {
-        AnyGenerator(label: label) { [self, recursion] testCase in
+        AnyGenerator(label: label) { [self, recursion] testCase, printer in
             let value: Leaf.Value
             if try testCase.shouldBranch(recursion, depth: depth) {
-                value = try testCase.drawSilently(branch(subtree(recursion: recursion, depth: depth + 1)))
+                let branch = branch(subtree(recursion: recursion, depth: depth + 1))
+                value = try testCase.draw(branch, printingTo: &printer)
             } else {
                 try testCase.countLeaf(recursion)
-                value = try testCase.drawSilently(leaf)
+                value = try testCase.draw(leaf, printingTo: &printer)
             }
             guard depth == 0 else { return value }
             try testCase.finish(recursion)

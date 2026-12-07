@@ -1,4 +1,5 @@
 import CHegel
+import Synchronization
 
 enum TestControl: Error {
     case invalid
@@ -33,8 +34,13 @@ public struct TestCase: ~Copyable {
     var wantsOutput: Bool
     /// Whether libhegel uses this test case's complete failure diagnostic.
     var wantsDetail: Bool
+    var output: TestCaseOutput
 
-    init(handle: OpaquePointer) throws(HegelError) {
+    init(
+        handle: OpaquePointer,
+        names: DrawNames = DrawNames(),
+        nesting: Int = 0,
+    ) throws(HegelError) {
         let context = try Context()
         var wantsOutput = false
         var wantsDetail = false
@@ -44,31 +50,93 @@ public struct TestCase: ~Copyable {
         try context.check(
             unsafe hegel_test_case_wants_detail(context.handle, handle, &wantsDetail)
         )
+        var printer = Printer.discarding
+        if wantsOutput {
+            var printerHandle: OpaquePointer?
+            try context.check(
+                unsafe hegel_test_case_printer(context.handle, handle, nil, &printerHandle)
+            )
+            printer = unsafe Printer(handle: printerHandle)
+        }
         self.context = consume context
         unsafe self.handle = handle
         self.wantsOutput = wantsOutput
         self.wantsDetail = wantsDetail
+        output = TestCaseOutput(printer: printer, names: names, nesting: nesting)
     }
 
     deinit {
         _ = unsafe hegel_test_case_free(context.handle, handle)
     }
 
-    /// Draws a value from a generator.
+    /// Draws a value and reports it with a failing test case.
     ///
-    /// The draw's choices are grouped in a span labelled with the generator's
-    /// label, so the shrinker can treat them as a unit.
+    /// The value prints as `let drawN = value`, numbered per test case, in the
+    /// representation the generator prints. A draw made while another value
+    /// is drawn, such as inside a generator, is part of that value and is not
+    /// reported on its own.
     public func draw<Value>(_ generator: some Generator<Value>) throws -> Value {
-        try drawSilently(generator)
+        try draw(generator, named: "draw")
     }
 
-    /// Draws a value from a generator without reporting it.
-    ///
-    /// A generator built from other generators draws its components through
-    /// this, so each component's choices get a span of their own.
+    /// Draws a value and reports it under `name`, numbered per call:
+    /// `let name1 = value`, `let name2 = value`, and so on.
+    public func draw<Value>(
+        _ generator: some Generator<Value>,
+        named name: String,
+    ) throws -> Value {
+        precondition(!name.isEmpty, "A reported draw needs a name.")
+        guard wantsOutput, output.nesting == 0 else {
+            return try drawSilently(generator)
+        }
+        let name = output.names.next(name)
+        output.nesting += 1
+        defer { output.nesting -= 1 }
+        // A draw that throws, such as one rejected by an assumption, prints nothing.
+        let value = try output.printer.speculating { printer -> Value? in
+            printer.text("let \(name) = ")
+            let value = try draw(generator, printingTo: &printer)
+            printer.hardBreak()
+            return value
+        }
+        guard let value else {
+            preconditionFailure("A reported draw that returns keeps what it printed.")
+        }
+        return value
+    }
+
+    /// Draws a value without reporting it.
     public func drawSilently<Value>(_ generator: some Generator<Value>) throws -> Value {
         try withSpan(label: generator.label) {
             try generator.draw(in: self)
+        }
+    }
+
+    /// Draws a value, printing its representation to `printer`.
+    ///
+    /// A generator built from other generators draws its components through
+    /// this, so each prints within the generator's own representation, and its
+    /// choices get a span of their own.
+    public func draw<Value>(
+        _ generator: some Generator<Value>,
+        printingTo printer: inout Printer,
+    ) throws -> Value {
+        try withSpan(label: generator.label) {
+            try generator.draw(in: self, printingTo: &printer)
+        }
+    }
+
+    /// Reports a message with a failing test case, in order with its draws.
+    ///
+    /// The message is only formatted when Hegel will report it.
+    public func note(_ message: @autoclosure () -> String) {
+        guard wantsOutput else { return }
+        let result = message().withHegelString { message in
+            unsafe hegel_note(context.handle, handle, message)
+        }
+        // A note made after the document was read is dropped, like any late print.
+        guard result == HEGEL_OK || result == HEGEL_E_INVALID_HANDLE else {
+            preconditionFailure(context.error(for: result).description)
         }
     }
 
@@ -272,6 +340,8 @@ public struct TestCase: ~Copyable {
         _ body: () throws -> Result,
     ) throws -> Result {
         try startSpan(label: label)
+        output.nesting += 1
+        defer { output.nesting -= 1 }
         let result: Result
         do {
             result = try body()
@@ -334,7 +404,11 @@ public struct TestCase: ~Copyable {
         }
         do {
             // The C out-parameter obscures that libhegel returned a distinct handle.
-            nonisolated(unsafe) let testCase = try unsafe TestCase(handle: clone)
+            nonisolated(unsafe) let testCase = try unsafe TestCase(
+                handle: clone,
+                names: output.names,
+                nesting: output.nesting,
+            )
             return unsafe testCase
         } catch {
             _ = unsafe hegel_test_case_free(context.handle, clone)
@@ -355,4 +429,49 @@ private func integerBytes<Integer: FixedWidthInteger>(_ value: Integer) -> [UInt
         bytes.append(0)
     }
     return bytes
+}
+
+// MARK: - TestCaseOutput
+
+/// What a test-case handle prints, and what decides it.
+final class TestCaseOutput {
+    /// The handle's region of the test case's document, or a discarding
+    /// printer when libhegel will not use what the test case prints.
+    var printer: Printer
+    let names: DrawNames
+    /// Spans and reported draws in progress on the handle. A draw made while
+    /// another is in progress is part of it, and is not reported on its own.
+    var nesting: Int
+
+    init(printer: consuming Printer, names: DrawNames, nesting: Int) {
+        self.printer = printer
+        self.names = names
+        self.nesting = nesting
+    }
+}
+
+/// Numbers the names draws are reported under, across a test case and its
+/// clones, so that no two reported draws share a name.
+final class DrawNames: Sendable {
+    private struct Numbering {
+        var calls: [String: Int] = [:]
+        var taken: Set<String> = []
+    }
+
+    private let numbering = Mutex(Numbering())
+
+    /// Returns the name of the next draw reported under `base`: `base`
+    /// followed by the number of draws so far, or by the next number free
+    /// when a draw reported under another base already took that name.
+    func next(_ base: String) -> String {
+        numbering.withLock { numbering in
+            let call = numbering.calls[base, default: 0] + 1
+            numbering.calls[base] = call
+            var number = call
+            while !numbering.taken.insert("\(base)\(number)").inserted {
+                number += 1
+            }
+            return "\(base)\(number)"
+        }
+    }
 }

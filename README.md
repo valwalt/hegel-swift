@@ -56,6 +56,8 @@ The trait can also be inherited from a containing `@Suite`. Swift Testing parame
 
 Generators are values conforming to `Generator<Value>`. Factories for numbers, strings, collections, and tuples are static members of `Generator`, so they read as leading-dot expressions wherever a generator is expected. They return concrete types such as `Generators.Integers<Int>` and `Generators.Arrays<Element>`. Compose any generator with `map`, `flatMap`, `filter`, and `optional`, or use a `Gen { testCase in ... }` closure for an imperative recipe. Use `recursive` for trees, with separate branch and leaf generators.
 
+`testCase.draw` reports each value it draws with a failing test case, as the generator that drew it prints it. Generators that compute a value, such as `integers`, `map`, and `Gen`, print its debug representation; collections, tuples, `optional`, `filter`, `flatMap`, and `recursive` print their components through the components' own generators. `testCase.drawSilently` draws without reporting the value.
+
 Give stored generators and helpers an opaque `some Generator<Value>` type, which keeps the concrete recipe without spelling it out:
 
 ```swift
@@ -64,25 +66,31 @@ func positiveIntegers() -> some Generator<Int> {
 }
 ```
 
-Integer and floating-point literals in a range default to `Int` and `Double`. For other types, give the generator a contextual type, as in `let byte: some Generator<UInt8> = .integers(in: 200...255)`, or type one of the bounds, as in `.floats(in: Float(-1)...1)`. The full-range forms take the type explicitly: `.integers(UInt64.self)` and `.floats(Float.self)`. The bare `.integers` and `.floats` generate `Int` and `Double`.
+Integer and floating-point literals in a range default to `Int` and `Double`. For other types, type one of the bounds, as in `.integers(in: UInt8(200)...255)` or `.floats(in: Float(-1)...1)`. The full-range forms take the type explicitly: `.integers(UInt64.self)` and `.floats(Float.self)`. The bare `.integers` and `.floats` generate `Int` and `Double`.
 
-Custom types can conform directly. Every draw through `TestCase.draw` groups its choices for the shrinker under the generator's label, so draw component generators through the test case as well. The default label identifies the concrete type:
+Custom types can conform directly by implementing `draw(in:printingTo:)`. Every draw through the test case groups its choices for the shrinker under the generator's label, so draw component generators through the test case as well. The default label identifies the concrete type:
 
 ```swift
 struct Coordinates: Generator {
     var bounds: ClosedRange<Int>
 
-    func draw(in testCase: borrowing TestCase) throws -> (Int, Int) {
-        let x = try testCase.draw(.integers(in: bounds))
-        let y = try testCase.draw(.integers(in: bounds))
+    func draw(
+        in testCase: borrowing TestCase,
+        printingTo printer: inout Printer,
+    ) throws -> (Int, Int) {
+        let x = try testCase.drawSilently(.integers(in: bounds))
+        let y = try testCase.drawSilently(.integers(in: bounds))
+        printer.text(reflecting: (x, y))
         return (x, y)
     }
 }
 ```
 
+To print the components through their own generators instead, draw each with `testCase.draw(_:printingTo:)` and lay the value out with the `Printer`'s groups and break points. Use a standalone `Document` to test the printing. Any generator can print differently: `.printedByReflection()` prints each value's debug representation, and `.printed(with:)` prints each value however you like. A `map` can print the call that builds its value instead, as in `.integers.map(Celsius.init).printed(asCall: "Celsius")`.
+
 Composed generators combine their components' labels. Custom `Gen` closures use their declaration site as their identity, or an explicit `name`. A custom wrapper can supply a `GeneratorLabel` combined from its components' labels; labels only need to be stable within a test case.
 
-Use `AnyGenerator<Value>` or `.eraseToAnyGenerator()` when storage or a dynamic branch needs a single concrete type. Erasure forwards the source label and draws. `oneOf` accepts different conforming types directly; `recursive` passes an `AnyGenerator<Value>` to its branch closure so the recursive type stays finite.
+Use `AnyGenerator<Value>` or `.eraseToAnyGenerator()` when storage or a dynamic branch needs a single concrete type. Erasure forwards the source label, draws, and printing. `oneOf` accepts different conforming types directly; `recursive` passes an `AnyGenerator<Value>` to its branch closure so the recursive type stays finite.
 
 For stateful tests, `@StateMachine` collects methods marked with `@Rule` and `@Invariant`. Hegel generates and shrinks sequences of rules. Invariants run at the start and end of each sequence and at points selected by Hegel. See the [state-machine tests](Tests/HegelTests/StateMachineTests.swift) for examples.
 

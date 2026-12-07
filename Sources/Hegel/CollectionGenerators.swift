@@ -8,13 +8,22 @@ extension Generators {
         var size: ValidatedSizeBounds
         public var label: GeneratorLabel
 
-        public func draw(in testCase: borrowing TestCase) throws -> [Element.Value] {
+        /// Draws an array, printing each element through its generator.
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> [Element.Value] {
             let collection = try CollectionHandle(in: testCase, size: size)
-            var elements: [Element.Value] = []
-            while try collection.hasMore(in: testCase) {
-                elements.append(try testCase.drawSilently(element))
+            return try printer.group(open: "[", close: "]") { printer in
+                var elements: [Element.Value] = []
+                while try collection.hasMore(in: testCase) {
+                    if !elements.isEmpty {
+                        printer.separator()
+                    }
+                    elements.append(try testCase.draw(element, printingTo: &printer))
+                }
+                return elements
             }
-            return elements
         }
     }
 
@@ -23,15 +32,31 @@ extension Generators {
         var size: ValidatedSizeBounds
         public var label: GeneratorLabel
 
-        public func draw(in testCase: borrowing TestCase) throws -> Set<Element.Value> {
+        /// Draws a set, printing each element through its generator, and
+        /// nothing for a duplicate.
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> Set<Element.Value> {
             let collection = try CollectionHandle(in: testCase, size: size)
-            var elements: Set<Element.Value> = []
-            while try collection.hasMore(in: testCase) {
-                if !elements.insert(try testCase.drawSilently(element)).inserted {
-                    try collection.reject(in: testCase)
+            return try printer.group(open: "Set([", close: "])") { printer in
+                var elements: Set<Element.Value> = []
+                while try collection.hasMore(in: testCase) {
+                    let new = try printer.speculating { printer -> Element.Value? in
+                        if !elements.isEmpty {
+                            printer.separator()
+                        }
+                        let value = try testCase.draw(element, printingTo: &printer)
+                        return elements.contains(value) ? nil : value
+                    }
+                    if let new {
+                        elements.insert(new)
+                    } else {
+                        try collection.reject(in: testCase)
+                    }
                 }
+                return elements
             }
-            return elements
         }
     }
 
@@ -42,18 +67,35 @@ extension Generators {
         var size: ValidatedSizeBounds
         public var label: GeneratorLabel
 
-        public func draw(in testCase: borrowing TestCase) throws -> [Key.Value: Element.Value] {
+        /// Draws a dictionary, printing each key and value through its
+        /// generator, and nothing for a duplicate key.
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> [Key.Value: Element.Value] {
             let collection = try CollectionHandle(in: testCase, size: size)
-            var dictionary: [Key.Value: Element.Value] = [:]
-            while try collection.hasMore(in: testCase) {
-                let key = try testCase.drawSilently(keys)
-                guard dictionary.index(forKey: key) == nil else {
-                    try collection.reject(in: testCase)
-                    continue
+            return try printer.group(open: "[", close: "]") { printer in
+                var dictionary: [Key.Value: Element.Value] = [:]
+                while try collection.hasMore(in: testCase) {
+                    let key = try printer.speculating { printer -> Key.Value? in
+                        if !dictionary.isEmpty {
+                            printer.separator()
+                        }
+                        let key = try testCase.draw(keys, printingTo: &printer)
+                        return dictionary.index(forKey: key) == nil ? key : nil
+                    }
+                    guard let key else {
+                        try collection.reject(in: testCase)
+                        continue
+                    }
+                    printer.text(": ")
+                    dictionary[key] = try testCase.draw(values, printingTo: &printer)
                 }
-                dictionary[key] = try testCase.drawSilently(values)
+                if dictionary.isEmpty {
+                    printer.text(":")
+                }
+                return dictionary
             }
-            return dictionary
         }
     }
 }
@@ -65,8 +107,19 @@ extension Generators {
         var element: Element
         public var label: GeneratorLabel
 
-        public func draw(in testCase: borrowing TestCase) throws -> [count of Element.Value] {
-            try [count of Element.Value] { _ in try testCase.drawSilently(element) }
+        /// Draws an inline array, printing each element through its generator.
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> [count of Element.Value] {
+            try printer.group(open: "[", close: "]") { printer in
+                try [count of Element.Value] { index in
+                    if index > 0 {
+                        printer.separator()
+                    }
+                    return try testCase.draw(element, printingTo: &printer)
+                }
+            }
         }
     }
 
@@ -77,8 +130,24 @@ extension Generators {
         // `(repeat (each Element).Value)` against a concrete tuple in an opaque type.
         var pack: ((repeat (each Element).Value)) -> Value
 
-        public func draw(in testCase: borrowing TestCase) throws -> Value {
-            pack((repeat try testCase.drawSilently(each elements)))
+        /// Draws a tuple, printing each element through its generator.
+        public func draw(
+            in testCase: borrowing TestCase,
+            printingTo printer: inout Printer,
+        ) throws -> Value {
+            try printer.group(open: "(", close: ")") { printer in
+                var drawn = 0
+                func draw<Component: Generator>(
+                    _ component: Component
+                ) throws -> Component.Value {
+                    if drawn > 0 {
+                        printer.separator()
+                    }
+                    drawn += 1
+                    return try testCase.draw(component, printingTo: &printer)
+                }
+                return pack((repeat try draw(each elements)))
+            }
         }
     }
 }

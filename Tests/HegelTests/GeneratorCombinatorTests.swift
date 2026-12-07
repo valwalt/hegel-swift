@@ -8,8 +8,10 @@ private struct FilterFailure: Error {}
 private struct OffsetGenerator: Generator {
     var offset: Int
 
-    func draw(in testCase: borrowing TestCase) throws -> Int {
-        try testCase.draw(.integers(in: 1...5)) + offset
+    func draw(in testCase: borrowing TestCase, printingTo printer: inout Printer) throws -> Int {
+        let value = try testCase.draw(.integers(in: 1...5)) + offset
+        printer.text(reflecting: value)
+        return value
     }
 }
 
@@ -203,7 +205,10 @@ struct GeneratorCombinatorTests {
     @Test(.hegel(generationSettings(testCases: 10)))
     func `generates every CaseIterable case exactly once`() throws {
         let allCases = Set(Direction.allCases)
-        let generator: some Generator<Set<Direction>> = .sets(of: .cases(), size: allCases.count)
+        let generator: some Generator<Set<Direction>> = .sets(
+            of: .cases(),
+            size: allCases.count,
+        )
 
         try property { tc in
             let cases = try tc.draw(generator)
