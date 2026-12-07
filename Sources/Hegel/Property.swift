@@ -444,6 +444,11 @@ private struct PropertyAttempt {
         if let error = error as? CancellationError {
             throw error
         }
+        var error = error
+        if case .invalid? = error as? TestControl, issueContext.hasRecordedIssue {
+            // An issue recorded before an assumption failed still fails the case.
+            error = nil
+        }
         switch phase {
         case .exploring:
             let status: TestStatus

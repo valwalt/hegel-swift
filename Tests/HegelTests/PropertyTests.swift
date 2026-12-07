@@ -443,6 +443,19 @@ struct PropertyTests {
             )
         }
 
+        @Test(.compactMapIssues(capture), .hegel(reportSettings(testCases: 100)))
+        func `reports an issue recorded before a failed assumption`() throws {
+            Self.capturedComments.withLock { $0 = [] }
+
+            try property { tc in
+                let value = try tc.draw(.integers(in: 0...100))
+                #expect(value < 50)
+                try tc.assume(value < 50)
+            }
+
+            #expect(Self.printedOutputs == ["let draw1 = 50"])
+        }
+
         @Test(.compactMapIssues(capture), .hegel(reportSettings()))
         func `numbers reported draws across clones`() throws {
             Self.capturedComments.withLock { $0 = [] }
