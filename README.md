@@ -12,7 +12,7 @@ Properties are ordinary Swift Testing tests. Hegel runs a property silently whil
 Add the package to your `Package.swift` dependencies:
 
 ```swift
-.package(url: "https://github.com/valwalt/hegel-swift", from: "0.3.0")
+.package(url: "https://github.com/valwalt/hegel-swift", .upToNextMinor(from: "0.4.0"))
 ```
 
 Then add its `Hegel` product to your test target:
