@@ -201,7 +201,9 @@ extension TestCase {
                 failed = hasRecordedIssue
             } catch TestControl.invalid where !hasRecordedIssue {
                 unsafe try rejectRule(in: stateMachine)
-                try block().note("Rule stopped early due to violated assumption.")
+                try block(continuingNames: false).note(
+                    "Rule stopped early due to violated assumption."
+                )
                 note("}")
                 rejected = true
                 continue
@@ -247,36 +249,12 @@ extension TestCase {
         return true
     }
 
-    private var hasRecordedIssue: Bool {
-        _HegelScope.current.issueContext?.hasRecordedIssue == true
-    }
-
     /// Runs a rule or invariant body with a block handle, freeing it as soon
     /// as the body ends: a block's lines become final, and a verbose run
     /// streams them, only once no handle can write to them.
     private func inBlock(_ body: (borrowing TestCase) async throws -> Void) async throws {
-        let block = try block()
+        let block = try block(continuingNames: false)
         try await body(block)
-    }
-
-    /// A handle that prints beneath this test case's current line, indented.
-    ///
-    /// It draws from this test case's own choices, and numbers its reported
-    /// draws afresh.
-    private func block() throws -> TestCase {
-        var block: OpaquePointer?
-        try context.check(
-            unsafe hegel_test_case_block(context.handle, handle, 2, &block)
-        )
-        guard let block = unsafe block else {
-            throw HegelError("Hegel returned an empty block handle.")
-        }
-        do {
-            return try unsafe TestCase(handle: block)
-        } catch {
-            _ = unsafe hegel_test_case_free(context.handle, block)
-            throw error
-        }
     }
 
     private func stateMachine(

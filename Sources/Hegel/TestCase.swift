@@ -386,6 +386,35 @@ public struct TestCase: ~Copyable {
         }
     }
 
+    /// Whether the property attempt running this test case recorded an issue.
+    var hasRecordedIssue: Bool {
+        _HegelScope.current.issueContext?.hasRecordedIssue == true
+    }
+
+    /// A handle that prints beneath this test case's current line, indented,
+    /// and draws from this test case's own choices.
+    ///
+    /// Its reported draws continue this test case's numbering, or with
+    /// `continuingNames` false, are numbered afresh.
+    func block(continuingNames: Bool) throws -> TestCase {
+        var block: OpaquePointer?
+        try context.check(
+            unsafe hegel_test_case_block(context.handle, handle, 2, &block)
+        )
+        guard let block = unsafe block else {
+            throw HegelError("Hegel returned an empty block handle.")
+        }
+        do {
+            guard continuingNames else {
+                return try unsafe TestCase(handle: block)
+            }
+            return try unsafe TestCase(handle: block, names: output.names, nesting: output.nesting)
+        } catch {
+            _ = unsafe hegel_test_case_free(context.handle, block)
+            throw error
+        }
+    }
+
     /// Creates a test-case handle with an independent deterministic choice stream.
     ///
     /// Clones share the test case's outcome and choice budget. Use one clone
