@@ -80,13 +80,6 @@ struct RingBufferMachine {
         #expect(buffer.count == model.count)
     }
 }
-
-@Test(.hegel)
-func ringBuffer() async throws {
-    try await property { testCase in
-        try await testCase.run(RingBufferMachine())
-    }
-}
 ```
 
 Rather than mixing every rule evenly, Hegel enables a random subset of them at a time, which is known as [swarm testing](https://users.cs.utah.edu/~regehr/papers/swarm12.pdf). Some sequences here only push, so they fill the buffer far sooner than an even mix of pushes and pops would.
