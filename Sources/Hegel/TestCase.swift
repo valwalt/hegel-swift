@@ -137,6 +137,7 @@ public struct TestCase: ~Copyable {
         }
     }
 
+    /// Rejects the test case, which then neither passes nor fails.
     public func reject() throws -> Never {
         throw TestControl.invalid
     }
