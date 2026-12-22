@@ -188,7 +188,7 @@ struct Run: ~Copyable {
 /// Searches for a test case that records an issue or throws, then shrinks and
 /// replays it so that Swift Testing reports its issues and error.
 ///
-/// Requires the `.hegel` trait on the containing test or suite.
+/// > Important: Requires the `.hegel` trait on the containing test or suite.
 public func property(
     fileID: StaticString = #fileID,
     line: UInt = #line,
