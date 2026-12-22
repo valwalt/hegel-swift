@@ -58,7 +58,7 @@ struct SettingsTests {
         .hegel
             .testCases(10)
             .verbosity(.quiet)
-            .derandomize(true)
+            .derandomize()
             .database(.disabled)
             .phases([.generate])
     )
@@ -87,6 +87,15 @@ struct InheritedSettingsTests {
         try property { second.append(try $0.draw(.integers(UInt64.self))) }
         #expect(first.count == 3)
         #expect(first == second)
+    }
+
+    @Test(.hegel.seed(.automatic).derandomize(false))
+    func `an automatic seed clears the suite's fixed seed`() throws {
+        var first: [UInt64] = []
+        var second: [UInt64] = []
+        try property { first.append(try $0.draw(.integers(UInt64.self))) }
+        try property { second.append(try $0.draw(.integers(UInt64.self))) }
+        #expect(first != second)
     }
 
     @Suite(.hegel.testCases(5))

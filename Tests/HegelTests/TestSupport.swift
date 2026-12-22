@@ -2,7 +2,7 @@ import Hegel
 import Synchronization
 import Testing
 
-func generationSettings(testCases: UInt64 = 25) -> Settings {
+func generationSettings(testCases: Int = 25) -> Settings {
     Settings(
         testCases: testCases,
         verbosity: .quiet,
@@ -12,7 +12,7 @@ func generationSettings(testCases: UInt64 = 25) -> Settings {
     )
 }
 
-func searchSettings(testCases: UInt64 = 200) -> Settings {
+func searchSettings(testCases: Int = 200) -> Settings {
     Settings(
         testCases: testCases,
         verbosity: .quiet,
@@ -22,7 +22,7 @@ func searchSettings(testCases: UInt64 = 200) -> Settings {
 }
 
 /// Reports what failing test cases print, at the engine's normal verbosity.
-func reportSettings(testCases: UInt64 = 10) -> Settings {
+func reportSettings(testCases: Int = 10) -> Settings {
     Settings(
         testCases: testCases,
         seed: .fixed(0xC0FFEE),

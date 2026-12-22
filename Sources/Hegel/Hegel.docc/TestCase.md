@@ -29,8 +29,8 @@
 ### Reporting and guiding the search
 
 - ``note(_:)``
-- ``event(_:)``
-- ``event(_:label:)``
+- ``recordEvent(_:)``
+- ``recordEvent(_:value:)``
 - ``target(_:label:)``
 
 ### Testing concurrent code

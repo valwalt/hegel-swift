@@ -106,7 +106,7 @@ extension HegelTrait {
     }
 
     /// Sets the maximum number of valid test cases.
-    public consuming func testCases(_ testCases: UInt64) -> Self {
+    public consuming func testCases(_ testCases: Int) -> Self {
         configuredSettings.testCases = testCases
         return self
     }
@@ -116,15 +116,14 @@ extension HegelTrait {
         return self
     }
 
-    /// Sets a fixed seed, or `nil` to choose one at run time.
-    public consuming func seed(_ seed: UInt64?) -> Self {
-        configuredSettings.seed = seed.map(Settings.Seed.fixed) ?? .automatic
+    public consuming func seed(_ seed: Settings.Seed) -> Self {
+        configuredSettings.seed = seed
         return self
     }
 
     /// Controls whether unseeded runs derive stable seeds from test identifiers.
-    public consuming func derandomize(_ derandomize: Bool?) -> Self {
-        configuredSettings.derandomize = derandomize
+    public consuming func derandomize(_ enabled: Bool = true) -> Self {
+        configuredSettings.derandomize = enabled
         return self
     }
 
@@ -138,9 +137,9 @@ extension HegelTrait {
         return self
     }
 
-    /// Suppresses the given health checks, or inherits with `nil`.
+    /// Suppresses the given health checks, replacing any inherited suppressions.
     public consuming func suppressingHealthChecks(
-        _ healthChecks: Settings.HealthChecks?
+        _ healthChecks: Settings.HealthChecks
     ) -> Self {
         configuredSettings.suppressedHealthChecks = healthChecks
         return self

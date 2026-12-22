@@ -22,7 +22,7 @@ When one draw depends on another, write the recipe as a ``Gen``. Conform a type 
 - ``floats(in:allowingNaN:allowingInfinity:allowingSubnormal:)``
 - ``floats(_:allowingNaN:allowingInfinity:allowingSubnormal:)``
 - ``booleans``
-- ``booleans(probability:)``
+- ``booleans(probabilityOfTrue:)``
 
 ### Text and bytes
 
@@ -64,7 +64,8 @@ When one draw depends on another, write the recipe as a ``Gen``. Conform a type 
 - ``sampled(from:)-(BidirectionalCollection<Output>)``
 - ``sampled(from:)-(Collection<Output>)``
 - ``sampled(from:sortedBy:)``
-- ``sampledIfPresent(from:)``
+- ``sampledIfPresent(from:)-(BidirectionalCollection<Output>)``
+- ``sampledIfPresent(from:)-(Collection<Output>)``
 - ``sampledIfPresent(from:sortedBy:)``
 - ``oneOf(_:)-2a5xf``
 - ``oneOf(_:)-([Generator<Output>])``

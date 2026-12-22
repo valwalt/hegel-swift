@@ -74,14 +74,18 @@ public struct Settings: Sendable {
         case urandom
     }
 
-    public enum Seed: Sendable, Equatable {
+    public enum Seed: Sendable, Equatable, ExpressibleByIntegerLiteral {
         /// Clears a fixed seed; the engine still honors `derandomize` for unseeded runs.
         case automatic
         case fixed(UInt64)
+
+        public init(integerLiteral seed: UInt64) {
+            self = .fixed(seed)
+        }
     }
 
     public var profile: String?
-    public var testCases: UInt64?
+    public var testCases: Int?
     public var verbosity: Verbosity?
     public var seed: Seed?
     public var derandomize: Bool?
@@ -98,7 +102,7 @@ public struct Settings: Sendable {
 
     public init(
         profile: String? = nil,
-        testCases: UInt64? = nil,
+        testCases: Int? = nil,
         verbosity: Verbosity? = nil,
         seed: Seed? = nil,
         derandomize: Bool? = nil,
@@ -219,7 +223,8 @@ package struct CSettings: ~Copyable {
 
         do {
             try context.set(settings.testCases, on: handle) {
-                unsafe hegel_settings_set_test_cases($0, $1, $2)
+                precondition($2 >= 0, "The number of test cases cannot be negative.")
+                return unsafe hegel_settings_set_test_cases($0, $1, UInt64($2))
             }
             try context.set(settings.verbosity.map { UInt32($0.cValue.rawValue) }, on: handle) {
                 unsafe hegel_settings_set_verbosity($0, $1, $2)

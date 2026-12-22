@@ -119,6 +119,7 @@ struct GeneratorCombinatorTests {
                 .oneOf(
                     .sampledIfPresent(from: [Int]()),
                     .sampledIfPresent(from: [42]),
+                    .sampledIfPresent(from: [42] as Set),
                     .constant(42),
                     nil,
                 )
@@ -134,9 +135,11 @@ struct GeneratorCombinatorTests {
             from: AnyCollection<Int>([]),
             sortedBy: <,
         )
+        let comparable: Generators.Sampled<_>? = .sampledIfPresent(from: Set<Int>())
 
         #expect(ordered == nil)
         #expect(sorted == nil)
+        #expect(comparable == nil)
     }
 
     @Test(.hegel(generationSettings(testCases: 10)))

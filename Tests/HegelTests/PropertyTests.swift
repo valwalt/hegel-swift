@@ -84,6 +84,19 @@ struct PropertyTests {
         #expect(accepted.allSatisfy { $0 == 1 })
     }
 
+    @Test(.hegel(generationSettings(testCases: 1)))
+    func `propagates errors thrown by assumptions`() {
+        func condition() throws -> Bool {
+            throw CancellationError()
+        }
+
+        #expect(throws: CancellationError.self) {
+            try property { tc in
+                try tc.assume(try condition())
+            }
+        }
+    }
+
     @Suite
     struct RunErrorTests {
         private static let calls = Mutex(0)

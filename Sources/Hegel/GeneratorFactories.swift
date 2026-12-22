@@ -53,6 +53,14 @@ extension Generator {
         return .sampled(from: values, sortedBy: areInIncreasingOrder)
     }
 
+    @_disfavoredOverload
+    public static func sampledIfPresent<Output: Comparable>(
+        from values: some Collection<Output>
+    ) -> Self? where Self == Generators.Sampled<Output> {
+        guard !values.isEmpty else { return nil }
+        return .sampled(from: values)
+    }
+
     public static func cases<Output: CaseIterable>(of _: Output.Type) -> Self
     where Self == Generators.Sampled<Output>, Output.AllCases: BidirectionalCollection {
         .sampled(from: Output.allCases)
@@ -80,8 +88,8 @@ extension Generator {
     public static func integers<Integer: FixedWidthInteger>(
         in range: some RangeBounds<Integer>
     ) -> Self where Self == Generators.Integers<Integer> {
-        let minimum = inclusiveLowerBound(range.lowerEndpoint, default: Integer.min)
-        let maximum = inclusiveUpperBound(range.upperEndpoint) ?? Integer.max
+        let minimum = inclusiveLowerBound(range._lowerEndpoint, default: Integer.min)
+        let maximum = inclusiveUpperBound(range._upperEndpoint) ?? Integer.max
         precondition(minimum <= maximum)
         return .init(
             range: minimum...maximum,
@@ -149,7 +157,7 @@ extension Generator where Self == Generators.Booleans {
         .booleans()
     }
 
-    public static func booleans(probability: Double = 0.5) -> Self {
+    public static func booleans(probabilityOfTrue probability: Double = 0.5) -> Self {
         precondition((0...1).contains(probability))
         return .init(probability: probability, label: GeneratorLabel("hegel-swift.booleans"))
     }

@@ -74,8 +74,8 @@ struct FloatingPointOptions<Value: BinaryFloatingPoint> {
         case (11, 52): width = 64
         default: preconditionFailure("Hegel generates only Float and Double values.")
         }
-        let lower = range.lowerEndpoint
-        let upper = range.upperEndpoint
+        let lower = range._lowerEndpoint
+        let upper = range._upperEndpoint
         minimum = lower?.value ?? -.infinity
         maximum = upper?.value ?? .infinity
         precondition(!minimum.isNaN && !maximum.isNaN)

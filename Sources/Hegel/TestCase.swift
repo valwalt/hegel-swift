@@ -131,8 +131,8 @@ public struct TestCase: ~Copyable {
     }
 
     /// Rejects the test case unless `condition` holds.
-    public func assume(_ condition: @autoclosure () -> Bool) throws {
-        guard condition() else {
+    public func assume(_ condition: @autoclosure () throws -> Bool) throws {
+        guard try condition() else {
             throw TestControl.invalid
         }
     }
@@ -163,7 +163,7 @@ public struct TestCase: ~Copyable {
 
     /// Records an observation counted once per generated test case for this label.
     /// Enable `.hegel.showStatistics()` to print the report.
-    public func event(_ label: String) throws(HegelError) {
+    public func recordEvent(_ label: String) throws(HegelError) {
         let result = label.withHegelString { label in
             unsafe hegel_event(context.handle, handle, label)
         }
@@ -172,7 +172,7 @@ public struct TestCase: ~Copyable {
 
     /// Records a finite numeric observation. A label may be observed repeatedly.
     /// Enable `.hegel.showStatistics()` to print the distribution summary.
-    public func event(_ value: Double, label: String) throws(HegelError) {
+    public func recordEvent(_ label: String, value: Double) throws(HegelError) {
         let result = label.withHegelString { label in
             unsafe hegel_event_value(context.handle, handle, value, label)
         }

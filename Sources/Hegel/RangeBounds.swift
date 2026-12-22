@@ -5,67 +5,67 @@
 public protocol RangeBounds<Bound> {
     associatedtype Bound: Comparable
 
-    var lowerEndpoint: (value: Bound, isInclusive: Bool)? { get }
-    var upperEndpoint: (value: Bound, isInclusive: Bool)? { get }
+    var _lowerEndpoint: (value: Bound, isInclusive: Bool)? { get }
+    var _upperEndpoint: (value: Bound, isInclusive: Bool)? { get }
 }
 
 extension Int: RangeBounds {
-    public var lowerEndpoint: (value: Int, isInclusive: Bool)? {
+    public var _lowerEndpoint: (value: Int, isInclusive: Bool)? {
         (self, true)
     }
 
-    public var upperEndpoint: (value: Int, isInclusive: Bool)? {
+    public var _upperEndpoint: (value: Int, isInclusive: Bool)? {
         (self, true)
     }
 }
 
 extension ClosedRange: RangeBounds {
-    public var lowerEndpoint: (value: Bound, isInclusive: Bool)? {
+    public var _lowerEndpoint: (value: Bound, isInclusive: Bool)? {
         (lowerBound, true)
     }
 
-    public var upperEndpoint: (value: Bound, isInclusive: Bool)? {
+    public var _upperEndpoint: (value: Bound, isInclusive: Bool)? {
         (upperBound, true)
     }
 }
 
 extension Range: RangeBounds {
-    public var lowerEndpoint: (value: Bound, isInclusive: Bool)? {
+    public var _lowerEndpoint: (value: Bound, isInclusive: Bool)? {
         (lowerBound, true)
     }
 
-    public var upperEndpoint: (value: Bound, isInclusive: Bool)? {
+    public var _upperEndpoint: (value: Bound, isInclusive: Bool)? {
         precondition(!isEmpty)
         return (upperBound, false)
     }
 }
 
 extension PartialRangeFrom: RangeBounds {
-    public var lowerEndpoint: (value: Bound, isInclusive: Bool)? {
+    public var _lowerEndpoint: (value: Bound, isInclusive: Bool)? {
         (lowerBound, true)
     }
 
-    public var upperEndpoint: (value: Bound, isInclusive: Bool)? {
+    public var _upperEndpoint: (value: Bound, isInclusive: Bool)? {
         nil
     }
 }
 
 extension PartialRangeThrough: RangeBounds {
-    public var lowerEndpoint: (value: Bound, isInclusive: Bool)? {
+    public var _lowerEndpoint: (value: Bound, isInclusive: Bool)? {
         nil
     }
 
-    public var upperEndpoint: (value: Bound, isInclusive: Bool)? {
+    public var _upperEndpoint: (value: Bound, isInclusive: Bool)? {
         (upperBound, true)
     }
 }
 
 extension PartialRangeUpTo: RangeBounds {
-    public var lowerEndpoint: (value: Bound, isInclusive: Bool)? {
+    public var _lowerEndpoint: (value: Bound, isInclusive: Bool)? {
         nil
     }
 
-    public var upperEndpoint: (value: Bound, isInclusive: Bool)? {
+    public var _upperEndpoint: (value: Bound, isInclusive: Bool)? {
         (upperBound, false)
     }
 }
@@ -86,10 +86,10 @@ struct ValidatedSizeBounds {
     init(_ bounds: some RangeBounds<Int>) {
         self.init(
             minimum: inclusiveLowerBound(
-                bounds.lowerEndpoint,
+                bounds._lowerEndpoint,
                 default: 0,
             ),
-            maximum: inclusiveUpperBound(bounds.upperEndpoint),
+            maximum: inclusiveUpperBound(bounds._upperEndpoint),
         )
     }
 

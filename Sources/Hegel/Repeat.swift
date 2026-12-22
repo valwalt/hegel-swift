@@ -2,7 +2,8 @@ import CHegel
 
 extension TestCase {
     /// Runs `body` for as many iterations as Hegel chooses, or until one fails,
-    /// so a failing loop shrinks to the fewest iterations.
+    /// so a failing loop shrinks to the fewest iterations. The loop ends the test
+    /// case, so nothing after it runs.
     ///
     /// An iteration that fails an assumption is skipped. Draw through the test
     /// case `body` receives, so a report shows each iteration's draws beneath

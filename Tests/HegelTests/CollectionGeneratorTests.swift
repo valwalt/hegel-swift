@@ -134,7 +134,7 @@ struct CollectionGeneratorTests {
     @Test(.hegel(generationSettings()))
     func `unordered collections honor generator probabilities`() throws {
         try property { tc in
-            let set = try tc.draw(.sets(of: .booleans(probability: 1), size: 1))
+            let set = try tc.draw(.sets(of: .booleans(probabilityOfTrue: 1), size: 1))
             let dictionary = try tc.draw(
                 .dictionaries(
                     keys: .constant(42).optional(probabilityOfSome: 0),
