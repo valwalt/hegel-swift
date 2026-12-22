@@ -29,6 +29,10 @@ jobs:
             platform: Linux
             runner: [ubuntu-24.04]
             swift_build: { swift_version: "6.4" }
+          - name: Linux arm64
+            platform: Linux
+            runner: [ubuntu-24.04-arm]
+            swift_build: { swift_version: "6.4" }
           - name: Windows
             platform: Windows
             runner: [windows-2022]
